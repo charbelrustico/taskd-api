@@ -24,7 +24,7 @@ const validPayload = {
   role: 'collaborator',
 };
 
-describe('configureApp', () => {
+describe('US-03 configureApp validation', () => {
   let app: INestApplication;
   let server: Server;
 
@@ -43,22 +43,41 @@ describe('configureApp', () => {
     await app.close();
   });
 
-  it('refuse un rôle inconnu', async () => {
-    await request(server)
-      .post('/api/v1/probe')
-      .send({ ...validPayload, role: 'admin' })
-      .expect(400);
+  function postProbe(payload: Record<string, unknown>) {
+    return request(server).post('/api/v1/probe').send(payload);
+  }
+
+  it('Given an unknown role, When posting to the probe endpoint, Then the request is rejected', async () => {
+    const payload = { ...validPayload, role: 'admin' };
+
+    const response = await postProbe(payload);
+
+    expect(response.status).toBe(400);
   });
 
-  it('normalise le texte et accepte un payload valide', async () => {
-    const response = await request(server)
-      .post('/api/v1/probe')
-      .send(validPayload)
-      .expect(201);
+  it('Given a valid registration payload, When posting to the probe endpoint, Then the request is accepted', async () => {
+    const payload = { ...validPayload };
 
-    expect(response.body).toEqual({
-      email: 'aicha.houngbo@example.com',
-      lastName: 'Houngbo',
-    });
+    const response = await postProbe(payload);
+
+    expect(response.status).toBe(201);
+  });
+
+  it('Given a valid registration payload, When posting to the probe endpoint, Then the email is normalized', async () => {
+    const payload = { ...validPayload };
+
+    const response = await postProbe(payload);
+    const body = response.body as { email: string; lastName: string };
+
+    expect(body.email).toBe('aicha.houngbo@example.com');
+  });
+
+  it('Given a valid registration payload, When posting to the probe endpoint, Then the last name is trimmed', async () => {
+    const payload = { ...validPayload };
+
+    const response = await postProbe(payload);
+    const body = response.body as { email: string; lastName: string };
+
+    expect(body.lastName).toBe('Houngbo');
   });
 });

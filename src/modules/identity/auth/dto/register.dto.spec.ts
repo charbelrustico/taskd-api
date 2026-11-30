@@ -23,64 +23,102 @@ async function validatePayload(payload: Record<string, unknown>) {
   return { dto, errors };
 }
 
-describe('RegisterDto', () => {
-  it('accepte un payload valide et normalise le texte', async () => {
-    const { dto, errors } = await validatePayload(validPayload);
+describe('US-03 RegisterDto common rules', () => {
+  it('Given a valid registration payload, When validating it, Then no error is returned', async () => {
+    const payload = { ...validPayload };
+
+    const { errors } = await validatePayload(payload);
 
     expect(errors).toHaveLength(0);
+  });
+
+  it('Given a padded last name, When validating the payload, Then the last name is trimmed', async () => {
+    const payload = { ...validPayload };
+
+    const { dto } = await validatePayload(payload);
+
     expect(dto.lastName).toBe('Houngbo');
+  });
+
+  it('Given a first name with inner spaces, When validating the payload, Then the first name is preserved', async () => {
+    const payload = { ...validPayload };
+
+    const { dto } = await validatePayload(payload);
+
     expect(dto.firstName).toBe('Aïcha Marie');
+  });
+
+  it('Given a mixed-case email, When validating the payload, Then the email is lowercased and trimmed', async () => {
+    const payload = { ...validPayload };
+
+    const { dto } = await validatePayload(payload);
+
     expect(dto.email).toBe('aicha.houngbo@example.com');
-    expect(dto.role).toBe('both');
   });
 
-  it('accepte chaque rôle d’inscription', async () => {
-    for (const role of ['delegator', 'collaborator', 'both']) {
-      const { errors } = await validatePayload({ ...validPayload, role });
+  it('Given acceptCgu set to false, When validating the payload, Then acceptCgu is rejected', async () => {
+    const payload = { ...validPayload, acceptCgu: false };
 
-      expect(errors).toHaveLength(0);
-    }
-  });
-
-  it('refuse un rôle inconnu', async () => {
-    const { errors } = await validatePayload({
-      ...validPayload,
-      role: 'admin',
-    });
-
-    expect(errors.some((error) => error.property === 'role')).toBe(true);
-  });
-
-  it('refuse acceptCgu différent de true', async () => {
-    const { errors } = await validatePayload({
-      ...validPayload,
-      acceptCgu: false,
-    });
+    const { errors } = await validatePayload(payload);
 
     expect(errors.some((error) => error.property === 'acceptCgu')).toBe(true);
   });
 
-  it('refuse un champ inconnu', async () => {
-    const { errors } = await validatePayload({ ...validPayload, id: 'forged' });
+  it('Given an unknown field, When validating the payload, Then the field is rejected', async () => {
+    const payload = { ...validPayload, id: 'forged' };
+
+    const { errors } = await validatePayload(payload);
 
     expect(errors.some((error) => error.property === 'id')).toBe(true);
   });
 
-  it('refuse un numéro sans préfixe +229', async () => {
-    const { errors } = await validatePayload({
-      ...validPayload,
-      phoneNumber: '0197123456',
-    });
+  it('Given a phone number without the +229 prefix, When validating the payload, Then the phone number is rejected', async () => {
+    const payload = { ...validPayload, phoneNumber: '0197123456' };
+
+    const { errors } = await validatePayload(payload);
 
     expect(errors.some((error) => error.property === 'phoneNumber')).toBe(true);
   });
 
-  it('refuse un mot de passe sans chiffre', async () => {
-    const { errors } = await validatePayload({
-      ...validPayload,
-      password: 'Motdepasse',
-    });
+  it('Given a password without a digit, When validating the payload, Then the password is rejected', async () => {
+    const payload = { ...validPayload, password: 'Motdepasse' };
+
+    const { errors } = await validatePayload(payload);
 
     expect(errors.some((error) => error.property === 'password')).toBe(true);
+  });
+});
+
+describe('US-04 RegisterDto roles', () => {
+  it('Given the delegator role, When validating the payload, Then no error is returned', async () => {
+    const payload = { ...validPayload, role: 'delegator' };
+
+    const { errors } = await validatePayload(payload);
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it('Given the collaborator role, When validating the payload, Then no error is returned', async () => {
+    const payload = { ...validPayload, role: 'collaborator' };
+
+    const { errors } = await validatePayload(payload);
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it('Given the both role, When validating the payload, Then the role is preserved', async () => {
+    const payload = { ...validPayload, role: 'both' };
+
+    const { dto } = await validatePayload(payload);
+
+    expect(dto.role).toBe('both');
+  });
+
+  it('Given an unknown role, When validating the payload, Then the role is rejected', async () => {
+    const payload = { ...validPayload, role: 'admin' };
+
+    const { errors } = await validatePayload(payload);
+
+    expect(errors.some((error) => error.property === 'role')).toBe(true);
   });
 });
