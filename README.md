@@ -31,6 +31,8 @@ pnpm start:dev
 
 La séquence canonique est `migrations/001` → `005`, avec `migrations/verify/verify_schema.sql` pour la vérifier sur une base vierge. Les anciennes migrations du backend historique (`first_names`, `phone`, `status`, `terms_version`) sont obsolètes.
 
+Au déploiement, `MIGRATE_CMD=node migrations/migrate.mjs` rejoue les fichiers `migrations/[0-9]*.sql` dans l'ordre via `pg`. Le runner ignore `migrations/verify/`, lit `DATABASE_URL` fourni par le pipeline et ferme toujours sa connexion. Les SQL étant idempotents (`IF NOT EXISTS` / `OR REPLACE`), aucune table de suivi n'est créée et les fichiers SQL existants ne sont pas modifiés.
+
 `POST /api/v1/auth/register` attend :
 
 ```json
@@ -63,7 +65,7 @@ src/
   configureApp.ts      préfixe /api/v1, cookies, validation
   main.ts              point d'entrée
 test/                  e2e Jest (identity/)
-migrations/            001-005 + verify/verify_schema.sql (schéma canonique)
+migrations/            001-005 + migrate.mjs (runner) + verify/verify_schema.sql
 deploy/                artefacts de déploiement
 .github/workflows/     CI/CD
 ```

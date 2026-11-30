@@ -128,6 +128,12 @@ jobs:
             echo "  IdentityFile ~/.ssh/id_deploy"
             echo "  BatchMode yes"
             echo "  StrictHostKeyChecking accept-new"
+            echo "  ControlMaster auto"
+            echo "  ControlPath ~/.ssh/cm-%r@%h:%p"
+            echo "  ControlPersist 60"
+            echo "  ConnectTimeout 15"
+            echo "  ServerAliveInterval 15"
+            echo "  ServerAliveCountMax 2"
           } > ~/.ssh/config
           chmod 600 ~/.ssh/config
 
