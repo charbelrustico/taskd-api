@@ -42,3 +42,22 @@ export interface AuthResult {
     expiresAt: Date;
   };
 }
+
+export interface LoginLockoutStatus {
+  isLocked: boolean;
+  failedCount: number;
+  lastFailedAt: Date | null;
+  lockedUntil: Date | null;
+  retryAfterSeconds: number;
+}
+
+export type LoginAttemptOutcome =
+  | { kind: 'locked'; retryAfterSeconds: number }
+  | { kind: 'invalid' }
+  | { kind: 'suspended' }
+  | { kind: 'success'; sessionId: string };
+
+export interface ActiveSession {
+  user: PublicUser;
+  isSuspended: boolean;
+}

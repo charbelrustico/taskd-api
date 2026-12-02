@@ -1,11 +1,9 @@
-import {
-  ConflictException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
 import type { Options } from '@node-rs/argon2';
+import { AppException } from '../../../common/errors/app.exception';
+import { ErrorCode, FieldErrorCode } from '../../../common/errors/error-codes';
 import {
   DUMMY_PASSWORD_HASH,
   SESSION_IDLE_MS,
@@ -54,7 +52,14 @@ export class AuthService {
       });
     } catch (error) {
       if (error instanceof EmailAlreadyUsedError) {
-        throw new ConflictException('Email already used');
+        throw new AppException({
+          statusCode: 409,
+          code: ErrorCode.EMAIL_ALREADY_USED,
+          message: 'Email already used',
+          fieldErrors: {
+            email: { code: FieldErrorCode.EMAIL_ALREADY_USED },
+          },
+        });
       }
 
       throw error;
@@ -77,20 +82,42 @@ export class AuthService {
 
   async login(dto: LoginDto): Promise<AuthResult> {
     const credentials = await this.repository.findCredentialsByEmail(dto.email);
-    const passwordHash = credentials?.passwordHash ?? DUMMY_PASSWORD_HASH;
-    const passwordMatches = await verify(passwordHash, dto.password);
 
-    if (!credentials || !passwordMatches || credentials.isSuspended) {
-      if (credentials) {
-        await this.repository.recordFailedLoginAttempt(credentials.id);
-      }
+    if (!credentials) {
+      // Vérification factice pour conserver un temps de réponse comparable.
+      await verify(DUMMY_PASSWORD_HASH, dto.password);
 
-      throw new UnauthorizedException('Invalid email or password');
+      throw invalidCredentials();
+    }
+
+    const outcome = await this.repository.processLoginAttempt(
+      credentials.id,
+      () => verify(credentials.passwordHash, dto.password),
+    );
+
+    if (outcome.kind === 'locked') {
+      throw new AppException({
+        statusCode: 423,
+        code: ErrorCode.ACCOUNT_LOCKED,
+        message: 'Account temporarily locked',
+        retryAfterSeconds: outcome.retryAfterSeconds,
+      });
+    }
+
+    if (outcome.kind === 'invalid') {
+      throw invalidCredentials();
+    }
+
+    if (outcome.kind === 'suspended') {
+      throw new AppException({
+        statusCode: 403,
+        code: ErrorCode.ACCOUNT_SUSPENDED,
+        message: 'Account suspended',
+      });
     }
 
     const expiresAt = new Date(Date.now() + SESSION_IDLE_MS);
-    const sessionId = await this.repository.createSession(credentials.id);
-    const token = await this.signSession(credentials.id, sessionId);
+    const token = await this.signSession(credentials.id, outcome.sessionId);
 
     return {
       user: {
@@ -117,4 +144,12 @@ export class AuthService {
       expiresIn: SESSION_JWT_TTL_SECONDS,
     });
   }
+}
+
+function invalidCredentials(): AppException {
+  return new AppException({
+    statusCode: 401,
+    code: ErrorCode.INVALID_CREDENTIALS,
+    message: 'Invalid email or password',
+  });
 }

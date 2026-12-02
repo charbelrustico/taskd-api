@@ -1,11 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL } from '../../../../database/database.constants';
-import { SESSION_IDLE_MS } from '../auth.constants';
+import {
+  LOGIN_LOCKOUT_MS,
+  LOGIN_MAX_FAILED_ATTEMPTS,
+  LOGIN_WINDOW_MS,
+  SESSION_IDLE_MS,
+} from '../auth.constants';
 import { EmailAlreadyUsedError } from '../errors/email-already-used.error';
 import type {
+  ActiveSession,
   CreatedUserSession,
   CreateUserWithSessionInput,
+  LoginLockoutStatus,
+  LoginAttemptOutcome,
   PublicUser,
   UserCredentials,
   UserRole,
@@ -128,58 +136,125 @@ export class AuthRepository {
     };
   }
 
-  async recordFailedLoginAttempt(userId: string): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO identity.login_attempts (user_id) VALUES ($1)`,
-      [userId],
-    );
+  async processLoginAttempt(
+    userId: string,
+    verifyPassword: () => Promise<boolean>,
+  ): Promise<LoginAttemptOutcome> {
+    const client = await this.pool.connect();
+
+    try {
+      await client.query('BEGIN');
+      const userResult = await client.query<{ is_suspended: boolean }>(
+        'SELECT is_suspended FROM identity.users WHERE id = $1 FOR UPDATE',
+        [userId],
+      );
+      if (!userResult.rows[0]) {
+        await client.query('COMMIT');
+        return { kind: 'invalid' };
+      }
+
+      const stateResult = await client.query<LockoutRow>(buildLockoutQuery(), [
+        userId,
+        LOGIN_WINDOW_MS,
+      ]);
+      const state = mapLockoutStatus(
+        stateResult.rows[0].failed_count,
+        stateResult.rows[0].last_failed_at,
+        stateResult.rows[0].checked_at,
+      );
+
+      if (state.isLocked) {
+        await client.query('COMMIT');
+        return {
+          kind: 'locked',
+          retryAfterSeconds: state.retryAfterSeconds,
+        };
+      }
+
+      if (!(await verifyPassword())) {
+        await client.query(
+          'INSERT INTO identity.login_attempts (user_id) VALUES ($1)',
+          [userId],
+        );
+        await client.query('COMMIT');
+        return { kind: 'invalid' };
+      }
+
+      if (userResult.rows[0].is_suspended) {
+        await client.query('COMMIT');
+        return { kind: 'suspended' };
+      }
+
+      const attemptResult = await client.query<{ id: string }>(
+        `INSERT INTO identity.login_attempts (user_id)
+         VALUES ($1) RETURNING id`,
+        [userId],
+      );
+      const sessionResult = await client.query<{ id: string }>(
+        `INSERT INTO identity.sessions (login_attempt_id, token_hash)
+         VALUES ($1, NULL) RETURNING id`,
+        [attemptResult.rows[0].id],
+      );
+
+      await client.query('COMMIT');
+      return { kind: 'success', sessionId: sessionResult.rows[0].id };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async findActiveSession(
     userId: string,
     sessionId: string,
-  ): Promise<PublicUser | null> {
-    const result = await this.pool.query<PublicUserRow>(
-      `WITH active_session AS (
-         SELECT s.id, s.login_attempt_id
-         FROM identity.sessions s
-         JOIN identity.login_attempts la ON la.id = s.login_attempt_id
-         JOIN identity.users u ON u.id = la.user_id
-         WHERE s.id = $1
-           AND u.id = $2
-           AND s.invalidated_at IS NULL
-           AND s.last_activity_at > now() - ($3::double precision * interval '1 millisecond')
-           AND u.is_suspended = false
-       ),
-       refreshed AS (
-         UPDATE identity.sessions s
-         SET last_activity_at = now()
-         FROM active_session a
-         WHERE s.id = a.id
-         RETURNING s.id, s.login_attempt_id
-       )
-       SELECT
+  ): Promise<ActiveSession | null> {
+    const result = await this.pool.query<
+      PublicUserRow & { is_suspended: boolean }
+    >(
+      `SELECT
          u.id,
          u.last_name,
          u.first_name,
          u.email,
          u.phone_number,
          u.profession,
+         u.is_suspended,
          EXISTS (
            SELECT 1 FROM identity.delegators d WHERE d.user_id = u.id
          ) AS is_delegator,
          EXISTS (
            SELECT 1 FROM identity.collaborators c WHERE c.user_id = u.id
          ) AS is_collaborator
-       FROM refreshed r
-       JOIN identity.login_attempts la ON la.id = r.login_attempt_id
-       JOIN identity.users u ON u.id = la.user_id`,
+       FROM identity.sessions s
+       JOIN identity.login_attempts la ON la.id = s.login_attempt_id
+       JOIN identity.users u ON u.id = la.user_id
+       WHERE s.id = $1
+         AND u.id = $2
+         AND s.invalidated_at IS NULL
+         AND s.last_activity_at > now() - ($3::double precision * interval '1 millisecond')`,
       [sessionId, userId, SESSION_IDLE_MS],
     );
 
     const row = result.rows[0];
 
-    return row ? mapPublicUser(row) : null;
+    return row
+      ? {
+          user: mapPublicUser(row),
+          isSuspended: row.is_suspended,
+        }
+      : null;
+  }
+
+  async touchSession(sessionId: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE identity.sessions
+       SET last_activity_at = now()
+       WHERE id = $1
+         AND invalidated_at IS NULL`,
+      [sessionId],
+    );
   }
 
   async revokeSession(sessionId: string): Promise<void> {
@@ -190,35 +265,6 @@ export class AuthRepository {
          AND invalidated_at IS NULL`,
       [sessionId],
     );
-  }
-
-  async createSession(userId: string): Promise<string> {
-    const client = await this.pool.connect();
-
-    try {
-      await client.query('BEGIN');
-
-      const attemptResult = await client.query<{ id: string }>(
-        `INSERT INTO identity.login_attempts (user_id) VALUES ($1) RETURNING id`,
-        [userId],
-      );
-
-      const sessionResult = await client.query<{ id: string }>(
-        `INSERT INTO identity.sessions (login_attempt_id, token_hash)
-         VALUES ($1, NULL)
-         RETURNING id`,
-        [attemptResult.rows[0].id],
-      );
-
-      await client.query('COMMIT');
-
-      return sessionResult.rows[0].id;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
   }
 }
 
@@ -239,6 +285,61 @@ interface PublicUserRow extends RoleFlags {
 interface CredentialsRow extends PublicUserRow {
   password_hash: string;
   is_suspended: boolean;
+}
+
+interface LockoutRow {
+  failed_count: number;
+  last_failed_at: Date | null;
+  checked_at: Date;
+}
+
+function buildLockoutQuery(): string {
+  return `WITH last_success AS (
+    SELECT max(la.attempted_at) AS at
+    FROM identity.login_attempts la
+    JOIN identity.sessions s ON s.login_attempt_id = la.id
+    WHERE la.user_id = $1
+  )
+  SELECT
+    count(*)::int AS failed_count,
+    max(la.attempted_at) AS last_failed_at,
+    now() AS checked_at
+  FROM identity.login_attempts la
+  WHERE la.user_id = $1
+    AND la.attempted_at > now() - ($2::double precision * interval '1 millisecond')
+    AND la.attempted_at > COALESCE((SELECT at FROM last_success), '-infinity'::timestamptz)
+    AND NOT EXISTS (
+      SELECT 1 FROM identity.sessions s WHERE s.login_attempt_id = la.id
+    )`;
+}
+
+function mapLockoutStatus(
+  failedCount: number,
+  lastFailedAt: Date | null,
+  checkedAt: Date,
+): LoginLockoutStatus {
+  const lockedUntil =
+    lastFailedAt === null
+      ? null
+      : new Date(lastFailedAt.getTime() + LOGIN_LOCKOUT_MS);
+  const isLocked =
+    failedCount >= LOGIN_MAX_FAILED_ATTEMPTS &&
+    lockedUntil !== null &&
+    lockedUntil.getTime() > checkedAt.getTime();
+  const retryAfterSeconds = isLocked
+    ? Math.max(
+        1,
+        Math.ceil((lockedUntil.getTime() - checkedAt.getTime()) / 1000),
+      )
+    : 0;
+
+  return {
+    isLocked,
+    failedCount,
+    lastFailedAt,
+    lockedUntil,
+    retryAfterSeconds,
+  };
 }
 
 function mapPublicUser(row: PublicUserRow): PublicUser {

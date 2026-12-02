@@ -1,5 +1,6 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import type { ExecutionContext } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
+import { ErrorCode } from '../../../../common/errors/error-codes';
 import { SESSION_COOKIE_NAME } from '../auth.constants';
 import type { AuthRepository } from '../repositories/auth.repository';
 import type {
@@ -38,14 +39,21 @@ function createContext(cookies?: Record<string, unknown>) {
 
 function createGuard() {
   const verifyAsync = jest.fn().mockResolvedValue(payload);
-  const findActiveSession = jest.fn().mockResolvedValue(user);
+  const findActiveSession = jest
+    .fn()
+    .mockResolvedValue({ user, isSuspended: false });
+  const touchSession = jest.fn().mockResolvedValue(undefined);
   const jwt = { verifyAsync } as unknown as JwtService;
-  const repository = { findActiveSession } as unknown as AuthRepository;
+  const repository = {
+    findActiveSession,
+    touchSession,
+  } as unknown as AuthRepository;
 
   return {
     guard: new SessionGuard(jwt, repository),
     verifyAsync,
     findActiveSession,
+    touchSession,
   };
 }
 
@@ -56,7 +64,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given an empty session cookie, When activating the guard, Then access is denied', async () => {
@@ -65,7 +75,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given a non-string session cookie, When activating the guard, Then access is denied', async () => {
@@ -74,7 +86,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given an invalid token, When activating the guard, Then access is denied', async () => {
@@ -84,7 +98,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given a null payload, When activating the guard, Then access is denied', async () => {
@@ -94,7 +110,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given a payload without subject, When activating the guard, Then access is denied', async () => {
@@ -104,7 +122,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given a non-string subject, When activating the guard, Then access is denied', async () => {
@@ -114,7 +134,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given a payload without session id, When activating the guard, Then access is denied', async () => {
@@ -124,7 +146,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given no active session, When activating the guard, Then access is denied', async () => {
@@ -134,7 +158,9 @@ describe('US-05 SessionGuard', () => {
 
     const activation = guard.canActivate(context);
 
-    await expect(activation).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHENTICATED,
+    });
   });
 
   it('Given an active session, When activating the guard, Then access is granted', async () => {
@@ -166,5 +192,26 @@ describe('US-05 SessionGuard', () => {
     await guard.canActivate(context);
 
     expect(request.sessionId).toBe('session-1');
+  });
+
+  it('Given an active session, When activating the guard, Then the session activity is refreshed', async () => {
+    const { guard, touchSession } = createGuard();
+    const { context } = createContext({ [SESSION_COOKIE_NAME]: 'token' });
+
+    await guard.canActivate(context);
+
+    expect(touchSession).toHaveBeenCalledWith('session-1');
+  });
+
+  it('Given a valid session for a suspended account, When activating the guard, Then the account is forbidden', async () => {
+    const { guard, findActiveSession } = createGuard();
+    findActiveSession.mockResolvedValue({ user, isSuspended: true });
+    const { context } = createContext({ [SESSION_COOKIE_NAME]: 'token' });
+
+    const activation = guard.canActivate(context);
+
+    await expect(activation).rejects.toMatchObject({
+      code: ErrorCode.ACCOUNT_SUSPENDED,
+    });
   });
 });

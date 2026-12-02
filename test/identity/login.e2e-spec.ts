@@ -21,7 +21,9 @@ interface AuthResponse {
 }
 
 interface ErrorResponse {
+  code: string;
   message: string;
+  retryAfterSeconds: number | null;
 }
 
 describe('POST /api/v1/auth/login (e2e)', () => {
@@ -216,7 +218,7 @@ describe('POST /api/v1/auth/login (e2e)', () => {
     expect(me.status).toBe(401);
   });
 
-  it('enregistre un échec et refuse un compte suspendu', async () => {
+  it('refuse un compte suspendu après un mot de passe correct, sans enregistrer d’échec', async () => {
     await pool.query(
       'UPDATE identity.users SET is_suspended = true WHERE id = $1',
       [userId],
@@ -229,12 +231,10 @@ describe('POST /api/v1/auth/login (e2e)', () => {
       .post('/api/v1/auth/login')
       .send(loginPayload);
 
-    expect(response.status).toBe(401);
-    expect((response.body as ErrorResponse).message).toBe(
-      'Invalid email or password',
-    );
+    expect(response.status).toBe(403);
+    expect((response.body as ErrorResponse).code).toBe('ACCOUNT_SUSPENDED');
     expect(response.get('Set-Cookie')).toBeUndefined();
-    expect(await countAttempts(pool, userId)).toBe(attemptsBefore + 1);
+    expect(await countAttempts(pool, userId)).toBe(attemptsBefore);
     expect(await countSessions(pool, userId)).toBe(sessionsBefore);
   });
 });
