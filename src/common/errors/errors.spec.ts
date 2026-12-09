@@ -63,7 +63,7 @@ class ErrorsProbeController {
   }
 }
 
-describe('Contrat d’erreur API', () => {
+describe('US-03/US-05 API error contract', () => {
   let server: Server;
   let app: Awaited<ReturnType<typeof createApp>>;
 
@@ -77,9 +77,11 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given an invalid payload, When posting it, Then the seven contract keys are present', async () => {
+    const payload = { lastName: 'A', acceptCgu: false };
+
     const response = await request(server)
       .post('/api/v1/errors-probe')
-      .send({ lastName: 'A', acceptCgu: false });
+      .send(payload);
 
     expect(Object.keys(asErrorBody(response)).sort()).toEqual([
       'code',
@@ -93,17 +95,21 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given an invalid payload, When posting it, Then the validation code is stable', async () => {
+    const payload = { lastName: 'A', acceptCgu: false };
+
     const response = await request(server)
       .post('/api/v1/errors-probe')
-      .send({ lastName: 'A', acceptCgu: false });
+      .send(payload);
 
     expect(asErrorBody(response).code).toBe(ErrorCode.VALIDATION_ERROR);
   });
 
   it('Given a too-short last name, When posting it, Then the field error is structured', async () => {
+    const payload = { lastName: 'A', acceptCgu: true };
+
     const response = await request(server)
       .post('/api/v1/errors-probe')
-      .send({ lastName: 'A', acceptCgu: true });
+      .send(payload);
 
     expect(asErrorBody(response).fieldErrors.lastName).toEqual({
       code: 'MIN_LENGTH',
@@ -112,9 +118,11 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given a false CGU, When posting it, Then the CGU field error is explicit', async () => {
+    const payload = { lastName: 'Houngbo', acceptCgu: false };
+
     const response = await request(server)
       .post('/api/v1/errors-probe')
-      .send({ lastName: 'Houngbo', acceptCgu: false });
+      .send(payload);
 
     expect(asErrorBody(response).fieldErrors.acceptCgu).toEqual({
       code: 'MUST_BE_TRUE',
@@ -122,9 +130,11 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given a missing CGU, When posting it, Then the CGU field error is required', async () => {
+    const payload = { lastName: 'Houngbo' };
+
     const response = await request(server)
       .post('/api/v1/errors-probe')
-      .send({ lastName: 'Houngbo' });
+      .send(payload);
 
     expect(asErrorBody(response).fieldErrors.acceptCgu).toEqual({
       code: 'REQUIRED',
@@ -132,7 +142,9 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given a locked account, When calling the endpoint, Then the lockout code is returned', async () => {
-    const response = await request(server).get('/api/v1/errors-probe/locked');
+    const endpoint = '/api/v1/errors-probe/locked';
+
+    const response = await request(server).get(endpoint);
 
     expect(asErrorBody(response)).toMatchObject({
       statusCode: 423,
@@ -142,13 +154,17 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given a locked account, When calling the endpoint, Then Retry-After is set', async () => {
-    const response = await request(server).get('/api/v1/errors-probe/locked');
+    const endpoint = '/api/v1/errors-probe/locked';
+
+    const response = await request(server).get(endpoint);
 
     expect(response.headers['retry-after']).toBe('600');
   });
 
   it('Given a duplicate email, When calling the endpoint, Then the email field carries the code', async () => {
-    const response = await request(server).get('/api/v1/errors-probe/conflict');
+    const endpoint = '/api/v1/errors-probe/conflict';
+
+    const response = await request(server).get(endpoint);
 
     expect(asErrorBody(response).fieldErrors.email).toEqual({
       code: 'EMAIL_ALREADY_USED',
@@ -156,7 +172,9 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given an unexpected error, When calling the endpoint, Then the server error code is returned', async () => {
-    const response = await request(server).get('/api/v1/errors-probe/boom');
+    const endpoint = '/api/v1/errors-probe/boom';
+
+    const response = await request(server).get(endpoint);
 
     expect(asErrorBody(response)).toMatchObject({
       statusCode: 500,
@@ -166,15 +184,19 @@ describe('Contrat d’erreur API', () => {
   });
 
   it('Given an unexpected error, When calling the endpoint, Then no technical detail leaks', async () => {
-    const response = await request(server).get('/api/v1/errors-probe/boom');
+    const endpoint = '/api/v1/errors-probe/boom';
+
+    const response = await request(server).get(endpoint);
 
     expect(JSON.stringify(asErrorBody(response))).not.toContain('SQL secret');
   });
 
   it('Given a client request id, When an error occurs, Then the body and header share it', async () => {
     const requestId = 'client-request-123';
+    const endpoint = '/api/v1/errors-probe/locked';
+
     const response = await request(server)
-      .get('/api/v1/errors-probe/locked')
+      .get(endpoint)
       .set('X-Request-Id', requestId);
 
     expect({

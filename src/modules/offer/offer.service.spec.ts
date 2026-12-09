@@ -55,12 +55,14 @@ describe('US-10/US-11 OfferService', () => {
   });
 
   it('Given a valid offer budget, When creating an offer, Then the delegator is passed to the repository', async () => {
-    await service.createOffer(delegator, {
+    const input = {
       name: 'Project Alpha',
       minBudget: 10,
       maxBudget: 20,
       currency: 'XOF',
-    });
+    };
+
+    await service.createOffer(delegator, input);
 
     expect(repository.createOffer).toHaveBeenCalledWith(
       delegator.id,
@@ -69,48 +71,54 @@ describe('US-10/US-11 OfferService', () => {
   });
 
   it('Given an invalid offer budget range, When creating an offer, Then validation fails', async () => {
-    await expect(
-      service.createOffer(delegator, {
-        name: 'Project Alpha',
-        minBudget: 20,
-        maxBudget: 20,
-        currency: 'XOF',
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    const input = {
+      name: 'Project Alpha',
+      minBudget: 20,
+      maxBudget: 20,
+      currency: 'XOF',
+    };
+
+    const creation = service.createOffer(delegator, input);
+
+    await expect(creation).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
   });
 
   it('Given ten tasks already in an offer, When adding another, Then the limit is reported', async () => {
     repository.createTask.mockRejectedValue(new TaskLimitError());
+    const input = {
+      name: 'New task',
+      description: 'This description is long enough to satisfy the field rule.',
+      deadline: '2030-01-01T00:00:00.000Z',
+      minBudget: 10,
+      maxBudget: 20,
+      requiredLevel: 'intermediate',
+      placesCount: 1,
+    };
 
-    await expect(
-      service.createTask(delegator, 'offer-1', {
-        name: 'New task',
-        description:
-          'This description is long enough to satisfy the field rule.',
-        deadline: '2030-01-01T00:00:00.000Z',
-        minBudget: 10,
-        maxBudget: 20,
-        requiredLevel: 'intermediate',
-        placesCount: 1,
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.INVALID_STATUS });
+    const creation = service.createTask(delegator, 'offer-1', input);
+
+    await expect(creation).rejects.toMatchObject({
+      code: ErrorCode.INVALID_STATUS,
+    });
   });
 
   it('Given a normalized duplicate task name, When creating a task, Then a conflict is returned', async () => {
     repository.createTask.mockRejectedValue(new TaskNameConflictError());
+    const input = {
+      name: 'New task',
+      description: 'This description is long enough to satisfy the field rule.',
+      deadline: '2030-01-01T00:00:00.000Z',
+      minBudget: 10,
+      maxBudget: 20,
+      requiredLevel: 'intermediate',
+      placesCount: 1,
+    };
 
-    await expect(
-      service.createTask(delegator, 'offer-1', {
-        name: 'New task',
-        description:
-          'This description is long enough to satisfy the field rule.',
-        deadline: '2030-01-01T00:00:00.000Z',
-        minBudget: 10,
-        maxBudget: 20,
-        requiredLevel: 'intermediate',
-        placesCount: 1,
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.CONFLICT });
+    const creation = service.createTask(delegator, 'offer-1', input);
+
+    await expect(creation).rejects.toMatchObject({ code: ErrorCode.CONFLICT });
   });
 
   it('Given an offer without a complete task, When publishing, Then publication is rejected', async () => {
@@ -119,49 +127,62 @@ describe('US-10/US-11 OfferService', () => {
       overBudget: false,
     });
 
-    await expect(
-      service.publishOffer(delegator, 'offer-1'),
-    ).rejects.toMatchObject({ code: ErrorCode.INVALID_STATUS });
+    const publication = service.publishOffer(delegator, 'offer-1');
+
+    await expect(publication).rejects.toMatchObject({
+      code: ErrorCode.INVALID_STATUS,
+    });
   });
 
   it('Given a draft task, When publishing succeeds, Then its task record is returned', async () => {
     const task = { id: 'task-1', status: 'published' };
     repository.publishTask.mockResolvedValue(task);
 
-    await expect(service.publishTask(delegator, 'task-1')).resolves.toBe(task);
+    const publication = service.publishTask(delegator, 'task-1');
+
+    await expect(publication).resolves.toBe(task);
   });
 
   it('Given a published task, When editing it, Then the state conflict is mapped', async () => {
     repository.updateTask.mockRejectedValue(new TaskStateError());
 
-    await expect(
-      service.updateTask(delegator, 'task-1', { name: 'Changed task' }),
-    ).rejects.toMatchObject({ code: ErrorCode.INVALID_STATUS });
+    const update = service.updateTask(delegator, 'task-1', {
+      name: 'Changed task',
+    });
+
+    await expect(update).rejects.toMatchObject({
+      code: ErrorCode.INVALID_STATUS,
+    });
   });
 
   it('Given duplicate skill identifiers, When replacing task skills, Then the request is rejected', async () => {
     const id = '00000000-0000-4000-8000-000000000001';
 
-    await expect(
-      service.replaceTaskSkills(delegator, 'task-1', [id, id]),
-    ).rejects.toMatchObject({ status: 409 });
+    const replacement = service.replaceTaskSkills(delegator, 'task-1', [
+      id,
+      id,
+    ]);
+
+    await expect(replacement).rejects.toMatchObject({ status: 409 });
   });
 
   it('Given an unknown skill identifier, When replacing task skills, Then not found is returned', async () => {
     repository.replaceTaskSkills.mockRejectedValue(new MissingTaskSkillError());
 
-    await expect(
-      service.replaceTaskSkills(delegator, 'task-1', [
-        '00000000-0000-4000-8000-000000000001',
-      ]),
-    ).rejects.toMatchObject({ status: 404 });
+    const replacement = service.replaceTaskSkills(delegator, 'task-1', [
+      '00000000-0000-4000-8000-000000000001',
+    ]);
+
+    await expect(replacement).rejects.toMatchObject({ status: 404 });
   });
 
   it('Given a budget conflict from persistence, When updating an offer, Then a validation error is returned', async () => {
     repository.updateOffer.mockRejectedValue(new BudgetRangeError());
 
-    await expect(
-      service.updateOffer(delegator, 'offer-1', { maxBudget: 1 }),
-    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    const update = service.updateOffer(delegator, 'offer-1', { maxBudget: 1 });
+
+    await expect(update).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
   });
 });

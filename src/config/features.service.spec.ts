@@ -11,7 +11,9 @@ describe('US-05 feature configuration', () => {
       get: () => undefined,
     } as unknown as ConfigService);
 
-    expect(service.getFeatures()).toEqual({
+    const features = service.getFeatures();
+
+    expect(features).toEqual({
       files: {
         enabled: false,
         required: false,
@@ -38,7 +40,9 @@ describe('US-05 feature configuration', () => {
       get: (key: string) => values[key],
     } as unknown as ConfigService);
 
-    expect(service.getFeatures()).toMatchObject({
+    const features = service.getFeatures();
+
+    expect(features).toMatchObject({
       files: { enabled: true, required: true },
       quiz: { enabled: false },
     });
@@ -47,11 +51,11 @@ describe('US-05 feature configuration', () => {
   it('Given required files are disabled, When creating configuration, Then startup configuration is rejected', () => {
     const values: Record<string, string> = { FILES_REQUIRED: 'true' };
 
-    expect(
-      () =>
-        new FeaturesService({
-          get: (key: string) => values[key],
-        } as unknown as ConfigService),
-    ).toThrow('FILES_REQUIRED cannot be true');
+    const createService = () =>
+      new FeaturesService({
+        get: (key: string) => values[key],
+      } as unknown as ConfigService);
+
+    expect(createService).toThrow('FILES_REQUIRED cannot be true');
   });
 });

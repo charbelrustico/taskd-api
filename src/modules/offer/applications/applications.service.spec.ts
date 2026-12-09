@@ -60,7 +60,9 @@ describe('US-17/US-18/US-22 ApplicationsService', () => {
   it('Given an incomplete profile, When applying, Then candidacy is blocked', async () => {
     profiles.isProfileComplete.mockResolvedValue(false);
 
-    await expect(service.apply(collaborator, 'task-1')).rejects.toMatchObject({
+    const application = service.apply(collaborator, 'task-1');
+
+    await expect(application).rejects.toMatchObject({
       code: ErrorCode.PROFILE_INCOMPLETE,
     });
   });
@@ -72,22 +74,28 @@ describe('US-17/US-18/US-22 ApplicationsService', () => {
       questionCount: 5,
     });
 
-    await expect(service.apply(collaborator, 'task-1')).rejects.toMatchObject({
+    const application = service.apply(collaborator, 'task-1');
+
+    await expect(application).rejects.toMatchObject({
       code: ErrorCode.QUIZ_REQUIRED,
       details: { quizId: 'quiz-1', questionCount: 5 },
     });
   });
 
   it('Given a valid candidate profile, When applying without a quiz gate, Then the application is returned', async () => {
-    await expect(
-      service.apply(collaborator, 'task-1', ' Interested '),
-    ).resolves.toMatchObject({ status: 'sent' });
+    const message = ' Interested ';
+
+    const application = service.apply(collaborator, 'task-1', message);
+
+    await expect(application).resolves.toMatchObject({ status: 'sent' });
   });
 
   it('Given a self-application, When applying, Then the request is forbidden', async () => {
     repository.createApplication.mockRejectedValue(new SelfApplicationError());
 
-    await expect(service.apply(collaborator, 'task-1')).rejects.toMatchObject({
+    const application = service.apply(collaborator, 'task-1');
+
+    await expect(application).rejects.toMatchObject({
       code: ErrorCode.SELF_APPLICATION,
     });
   });
@@ -95,28 +103,53 @@ describe('US-17/US-18/US-22 ApplicationsService', () => {
   it('Given no remaining places, When accepting, Then the task-full conflict is returned', async () => {
     repository.accept.mockResolvedValue('full');
 
-    await expect(
-      service.accept(delegator, 'task-1', collaborator.id, 100),
-    ).rejects.toMatchObject({ code: ErrorCode.TASK_FULL });
+    const acceptance = service.accept(
+      delegator,
+      'task-1',
+      collaborator.id,
+      100,
+    );
+
+    await expect(acceptance).rejects.toMatchObject({
+      code: ErrorCode.TASK_FULL,
+    });
   });
 
   it('Given a positive agreed amount, When accepting, Then the candidate is selected', async () => {
-    await expect(
-      service.accept(delegator, 'task-1', collaborator.id, 100),
-    ).resolves.toEqual({ status: 'selected' });
+    const agreedAmount = 100;
+
+    const acceptance = service.accept(
+      delegator,
+      'task-1',
+      collaborator.id,
+      agreedAmount,
+    );
+
+    await expect(acceptance).resolves.toEqual({ status: 'selected' });
   });
 
   it('Given an invalid agreed amount, When accepting, Then validation fails', async () => {
-    await expect(
-      service.accept(delegator, 'task-1', collaborator.id, 0),
-    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    const agreedAmount = 0;
+
+    const acceptance = service.accept(
+      delegator,
+      'task-1',
+      collaborator.id,
+      agreedAmount,
+    );
+
+    await expect(acceptance).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
   });
 
   it('Given an expired selection, When responding, Then the response is rejected', async () => {
     repository.respond.mockResolvedValue('expired');
 
-    await expect(
-      service.respond(collaborator, 'task-1', 'decline'),
-    ).rejects.toMatchObject({ code: ErrorCode.INVALID_STATUS });
+    const response = service.respond(collaborator, 'task-1', 'decline');
+
+    await expect(response).rejects.toMatchObject({
+      code: ErrorCode.INVALID_STATUS,
+    });
   });
 });

@@ -55,7 +55,9 @@ describe('US-07/US-08 ProfilesService', () => {
   });
 
   it('Given a new job title, When creating a profile, Then whitespace is normalized', async () => {
-    await service.createJobProfile(user.id, '  Developer  ');
+    const title = '  Developer  ';
+
+    await service.createJobProfile(user.id, title);
 
     expect(repository.createJobProfile).toHaveBeenCalledWith(
       user.id,
@@ -71,9 +73,9 @@ describe('US-07/US-08 ProfilesService', () => {
       })),
     );
 
-    await expect(
-      service.createJobProfile(user.id, 'Another'),
-    ).rejects.toMatchObject({ status: 409 });
+    const creation = service.createJobProfile(user.id, 'Another');
+
+    await expect(creation).rejects.toMatchObject({ status: 409 });
   });
 
   it('Given a profile with the same title ignoring case, When adding it, Then a conflict is returned', async () => {
@@ -81,19 +83,23 @@ describe('US-07/US-08 ProfilesService', () => {
       { id: 'profile-1', title: 'Developer' },
     ]);
 
-    await expect(
-      service.createJobProfile(user.id, ' developer '),
-    ).rejects.toMatchObject({ status: 409 });
+    const creation = service.createJobProfile(user.id, ' developer ');
+
+    await expect(creation).rejects.toMatchObject({ status: 409 });
   });
 
   it('Given an experience ending before it starts, When creating it, Then validation fails', async () => {
-    await expect(
-      service.createExperience(user.id, {
-        name: 'Project',
-        startDate: '2024-06-01',
-        endDate: '2024-05-01',
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    const experience = {
+      name: 'Project',
+      startDate: '2024-06-01',
+      endDate: '2024-05-01',
+    };
+
+    const creation = service.createExperience(user.id, experience);
+
+    await expect(creation).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
   });
 
   it('Given an experience starting in the future, When creating it, Then validation fails', async () => {
@@ -101,26 +107,32 @@ describe('US-07/US-08 ProfilesService', () => {
       .toISOString()
       .slice(0, 10);
 
-    await expect(
-      service.createExperience(user.id, {
-        name: 'Future project',
-        startDate: tomorrow,
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    const creation = service.createExperience(user.id, {
+      name: 'Future project',
+      startDate: tomorrow,
+    });
+
+    await expect(creation).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
   });
 
   it('Given repeated CV skill identifiers, When replacing skills, Then duplicates are rejected', async () => {
-    await expect(
-      service.replaceCvSkills(user.id, [
-        { skillId: '00000000-0000-4000-8000-000000000001' },
-        { skillId: '00000000-0000-4000-8000-000000000001' },
-      ]),
-    ).rejects.toMatchObject({ status: 409 });
+    const skills = [
+      { skillId: '00000000-0000-4000-8000-000000000001' },
+      { skillId: '00000000-0000-4000-8000-000000000001' },
+    ];
+
+    const replacement = service.replaceCvSkills(user.id, skills);
+
+    await expect(replacement).rejects.toMatchObject({ status: 409 });
   });
 
   it('Given an incomplete profile, When checking candidacy readiness, Then the repository rule is returned', async () => {
     repository.isProfileComplete.mockResolvedValue(false);
 
-    await expect(service.isProfileComplete(user.id)).resolves.toBe(false);
+    const readiness = service.isProfileComplete(user.id);
+
+    await expect(readiness).resolves.toBe(false);
   });
 });

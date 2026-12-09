@@ -53,43 +53,77 @@ describe('US-14/US-23/US-24 QuizService', () => {
   });
 
   it('Given a quiz with duplicate options ignoring case, When saving it, Then validation fails', async () => {
-    await expect(
-      service.saveQuiz(user, 'task-1', {
-        title: 'Quiz',
-        questions: [
-          {
-            statement: 'A sufficiently long question?',
-            durationSeconds: 60,
-            options: [
-              { title: 'Choice', isCorrect: true },
-              { title: ' choice ', isCorrect: false },
-            ],
-          },
-        ],
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    const input = {
+      title: 'Quiz',
+      questions: [
+        {
+          statement: 'A sufficiently long question?',
+          durationSeconds: 60,
+          options: [
+            { title: 'Choice', isCorrect: true },
+            { title: ' choice ', isCorrect: false },
+          ],
+        },
+      ],
+    };
+
+    const saveQuiz = service.saveQuiz(user, 'task-1', input);
+
+    await expect(saveQuiz).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
   });
 
   it('Given a question with multiple correct options, When saving the quiz, Then validation fails', async () => {
-    await expect(
-      service.saveQuiz(user, 'task-1', {
-        title: 'Quiz',
-        questions: [
-          {
-            statement: 'A sufficiently long question?',
-            durationSeconds: 60,
-            options: [
-              { title: 'Choice A', isCorrect: true },
-              { title: 'Choice B', isCorrect: true },
-            ],
-          },
-        ],
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+    const input = {
+      title: 'Quiz',
+      questions: [
+        {
+          statement: 'A sufficiently long question?',
+          durationSeconds: 60,
+          options: [
+            { title: 'Choice A', isCorrect: true },
+            { title: 'Choice B', isCorrect: true },
+          ],
+        },
+      ],
+    };
+
+    const saveQuiz = service.saveQuiz(user, 'task-1', input);
+
+    await expect(saveQuiz).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+    });
   });
 
   it('Given a valid quiz definition, When saving it, Then it is persisted for the task owner', async () => {
-    await service.saveQuiz(user, 'task-1', {
+    const input = {
+      title: 'Quiz',
+      questions: [
+        {
+          statement: 'A sufficiently long question?',
+          durationSeconds: 60,
+          options: [
+            { title: 'Choice A', isCorrect: true },
+            { title: 'Choice B', isCorrect: false },
+          ],
+        },
+      ],
+    };
+
+    await service.saveQuiz(user, 'task-1', input);
+
+    expect(repository.saveQuiz).toHaveBeenCalledWith(
+      'task-1',
+      user.id,
+      expect.objectContaining({ title: 'Quiz' }),
+    );
+  });
+
+  it('Given an attempt locked by a prior start, When saving a quiz, Then the conflict is mapped', async () => {
+    repository.saveQuiz.mockRejectedValue(new QuizLockedError());
+
+    const saveQuiz = service.saveQuiz(user, 'task-1', {
       title: 'Quiz',
       questions: [
         {
@@ -103,31 +137,9 @@ describe('US-14/US-23/US-24 QuizService', () => {
       ],
     });
 
-    expect(repository.saveQuiz).toHaveBeenCalledWith(
-      'task-1',
-      user.id,
-      expect.objectContaining({ title: 'Quiz' }),
-    );
-  });
-
-  it('Given an attempt locked by a prior start, When saving a quiz, Then the conflict is mapped', async () => {
-    repository.saveQuiz.mockRejectedValue(new QuizLockedError());
-
-    await expect(
-      service.saveQuiz(user, 'task-1', {
-        title: 'Quiz',
-        questions: [
-          {
-            statement: 'A sufficiently long question?',
-            durationSeconds: 60,
-            options: [
-              { title: 'Choice A', isCorrect: true },
-              { title: 'Choice B', isCorrect: false },
-            ],
-          },
-        ],
-      }),
-    ).rejects.toMatchObject({ code: ErrorCode.QUIZ_LOCKED });
+    await expect(saveQuiz).rejects.toMatchObject({
+      code: ErrorCode.QUIZ_LOCKED,
+    });
   });
 
   it('Given an expired quiz attempt, When reading it, Then the server submits it and returns its score', async () => {
@@ -144,26 +156,41 @@ describe('US-14/US-23/US-24 QuizService', () => {
 
     const result = await service.getAttempt(user, 'attempt-1');
 
-    expect(result.submittedAt).toBeInstanceOf(Date);
-    expect(result.score).toBe(75);
+    expect({
+      submittedAtIsDate: result.submittedAt instanceof Date,
+      score: result.score,
+    }).toEqual({ submittedAtIsDate: true, score: 75 });
   });
 
   it('Given a submitted attempt, When submitting it again, Then a conflict is returned', async () => {
     repository.submitAttempt.mockRejectedValue(new QuizAlreadySubmittedError());
 
-    await expect(service.submit(user, 'attempt-1')).rejects.toMatchObject({
+    const submission = service.submit(user, 'attempt-1');
+
+    await expect(submission).rejects.toMatchObject({
       code: ErrorCode.QUIZ_ALREADY_SUBMITTED,
     });
   });
 
   it('Given a valid answer to the current question, When saving it, Then the attempt owner is used', async () => {
-    await service.answer(user, 'attempt-1', 'question-1', 'option-1');
+    const answer = {
+      attemptId: 'attempt-1',
+      questionId: 'question-1',
+      optionId: 'option-1',
+    };
+
+    await service.answer(
+      user,
+      answer.attemptId,
+      answer.questionId,
+      answer.optionId,
+    );
 
     expect(repository.answerQuestion).toHaveBeenCalledWith(
-      'attempt-1',
+      answer.attemptId,
       user.id,
-      'question-1',
-      'option-1',
+      answer.questionId,
+      answer.optionId,
     );
   });
 });
