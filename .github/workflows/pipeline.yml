@@ -1,6 +1,7 @@
 name: Pipeline
 
-# Pull request vers develop ou main : le job "check" vérifie, rien n'est déployé.
+# PR vers develop pour les changements; seule une PR develop -> main est admise.
+# Toute PR lance le job "check"; aucun déploiement n'est effectué sur une PR.
 # Push sur develop : check puis déploiement dev.
 # Push sur main (fusion de la pull request develop -> main) : check puis déploiement prod.
 # Le même fichier sert au frontend et au backend : COMPONENT, dans deploy/deploy.env, décide.
@@ -31,6 +32,11 @@ jobs:
       API_URL: https://api.example.invalid
       NEXT_PUBLIC_APP_URL: http://localhost:3000
     steps:
+      - name: Enforce develop-to-main release flow
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && (github.head_ref != 'develop' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::Les pull requests vers main doivent provenir de la branche develop du dépôt."
+          exit 1
       - name: Checkout
         uses: actions/checkout@v7
       - name: Install pnpm
