@@ -18,6 +18,6 @@ import { AuthRepository } from './repositories/auth.repository';
   ],
   controllers: [AuthController],
   providers: [AuthService, AuthRepository, SessionGuard],
-  exports: [SessionGuard],
+  exports: [SessionGuard, JwtModule, AuthRepository],
 })
 export class AuthModule {}
