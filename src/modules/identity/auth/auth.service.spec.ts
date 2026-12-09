@@ -1,6 +1,6 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
+import { ErrorCode } from '../../../common/errors/error-codes';
 import { SESSION_JWT_TTL_SECONDS } from './auth.constants';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
@@ -10,6 +10,7 @@ import type { AuthRepository } from './repositories/auth.repository';
 import type {
   CreatedUserSession,
   CreateUserWithSessionInput,
+  LoginAttemptOutcome,
   UserCredentials,
 } from './types/registration';
 
@@ -178,7 +179,9 @@ describe('US-03/US-04 AuthService register', () => {
 
     const registering = service.register(registerDto);
 
-    await expect(registering).rejects.toBeInstanceOf(ConflictException);
+    await expect(registering).rejects.toMatchObject({
+      code: ErrorCode.EMAIL_ALREADY_USED,
+    });
   });
 
   it('Given the repository reports a duplicate email, When registering fails, Then no token is signed', async () => {
@@ -213,28 +216,29 @@ describe('US-05 AuthService login and session', () => {
     Promise<UserCredentials | null>,
     [string]
   >;
-  let recordFailedLoginAttempt: jest.Mock<Promise<void>, [string]>;
-  let createSession: jest.Mock<Promise<string>, [string]>;
+  let processLoginAttempt: jest.Mock<
+    Promise<LoginAttemptOutcome>,
+    [string, () => Promise<boolean>]
+  >;
   let signAsync: jest.Mock<Promise<string>, [object, object?]>;
 
   beforeEach(() => {
     findCredentialsByEmail = jest
       .fn<Promise<UserCredentials | null>, [string]>()
       .mockResolvedValue(null);
-    recordFailedLoginAttempt = jest
-      .fn<Promise<void>, [string]>()
-      .mockResolvedValue(undefined);
-    createSession = jest
-      .fn<Promise<string>, [string]>()
-      .mockResolvedValue('session-2');
+    processLoginAttempt = jest
+      .fn<Promise<LoginAttemptOutcome>, [string, () => Promise<boolean>]>()
+      .mockImplementation(async (_id, verifyPassword) => {
+        if (!(await verifyPassword())) return { kind: 'invalid' };
+        return { kind: 'success', sessionId: 'session-2' };
+      });
     signAsync = jest
       .fn<Promise<string>, [object, object?]>()
       .mockResolvedValue('token-1');
 
     const repository = {
       findCredentialsByEmail,
-      recordFailedLoginAttempt,
-      createSession,
+      processLoginAttempt,
     } as unknown as AuthRepository;
     const jwt = { signAsync } as unknown as JwtService;
 
@@ -254,15 +258,10 @@ describe('US-05 AuthService login and session', () => {
 
     await service.login(loginDto);
 
-    expect(createSession).toHaveBeenCalledWith(credentials.id);
-  });
-
-  it('Given active credentials, When logging in, Then no failed attempt is recorded', async () => {
-    findCredentialsByEmail.mockResolvedValue(credentials);
-
-    await service.login(loginDto);
-
-    expect(recordFailedLoginAttempt).not.toHaveBeenCalled();
+    expect(processLoginAttempt).toHaveBeenCalledWith(
+      credentials.id,
+      expect.any(Function),
+    );
   });
 
   it('Given active credentials, When logging in, Then the JWT contains the session claims', async () => {
@@ -316,16 +315,6 @@ describe('US-05 AuthService login and session', () => {
     });
   });
 
-  it('Given a wrong password, When logging in fails, Then the failure is recorded', async () => {
-    findCredentialsByEmail.mockResolvedValue(credentials);
-
-    await service
-      .login({ ...loginDto, password: 'MauvaisMotDePasse1' })
-      .catch(() => undefined);
-
-    expect(recordFailedLoginAttempt).toHaveBeenCalledWith(credentials.id);
-  });
-
   it('Given a wrong password, When logging in fails, Then no session is opened', async () => {
     findCredentialsByEmail.mockResolvedValue(credentials);
 
@@ -333,7 +322,7 @@ describe('US-05 AuthService login and session', () => {
       .login({ ...loginDto, password: 'MauvaisMotDePasse1' })
       .catch(() => undefined);
 
-    expect(createSession).not.toHaveBeenCalled();
+    expect(signAsync).not.toHaveBeenCalled();
   });
 
   it('Given a wrong password, When logging in fails, Then no token is signed', async () => {
@@ -356,20 +345,12 @@ describe('US-05 AuthService login and session', () => {
     });
   });
 
-  it('Given an unknown email, When logging in fails, Then no failure is recorded', async () => {
-    findCredentialsByEmail.mockResolvedValue(null);
-
-    await service.login(loginDto).catch(() => undefined);
-
-    expect(recordFailedLoginAttempt).not.toHaveBeenCalled();
-  });
-
   it('Given an unknown email, When logging in fails, Then no session is opened', async () => {
     findCredentialsByEmail.mockResolvedValue(null);
 
     await service.login(loginDto).catch(() => undefined);
 
-    expect(createSession).not.toHaveBeenCalled();
+    expect(processLoginAttempt).not.toHaveBeenCalled();
   });
 
   it('Given an unknown email, When logging in fails, Then no token is signed', async () => {
@@ -380,26 +361,34 @@ describe('US-05 AuthService login and session', () => {
     expect(signAsync).not.toHaveBeenCalled();
   });
 
-  it('Given a suspended account, When logging in, Then the account is unauthorized', async () => {
+  it('Given a suspended account, When logging in with the correct password, Then the account is forbidden', async () => {
     findCredentialsByEmail.mockResolvedValue({
       ...credentials,
       isSuspended: true,
     });
+    processLoginAttempt.mockResolvedValue({ kind: 'suspended' });
 
     const loggingIn = service.login(loginDto);
 
-    await expect(loggingIn).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(loggingIn).rejects.toMatchObject({
+      code: ErrorCode.ACCOUNT_SUSPENDED,
+    });
   });
 
-  it('Given a suspended account, When logging in fails, Then the failure is recorded', async () => {
+  it('Given a suspended account, When logging in with a wrong password, Then the credentials error is raised', async () => {
     findCredentialsByEmail.mockResolvedValue({
       ...credentials,
       isSuspended: true,
     });
 
-    await service.login(loginDto).catch(() => undefined);
+    const loggingIn = service.login({
+      ...loginDto,
+      password: 'MauvaisMotDePasse1',
+    });
 
-    expect(recordFailedLoginAttempt).toHaveBeenCalledWith(credentials.id);
+    await expect(loggingIn).rejects.toMatchObject({
+      code: ErrorCode.INVALID_CREDENTIALS,
+    });
   });
 
   it('Given a suspended account, When logging in fails, Then no session is opened', async () => {
@@ -407,10 +396,11 @@ describe('US-05 AuthService login and session', () => {
       ...credentials,
       isSuspended: true,
     });
+    processLoginAttempt.mockResolvedValue({ kind: 'suspended' });
 
     await service.login(loginDto).catch(() => undefined);
 
-    expect(createSession).not.toHaveBeenCalled();
+    expect(signAsync).not.toHaveBeenCalled();
   });
 
   it('Given a suspended account, When logging in fails, Then no token is signed', async () => {
@@ -418,9 +408,45 @@ describe('US-05 AuthService login and session', () => {
       ...credentials,
       isSuspended: true,
     });
+    processLoginAttempt.mockResolvedValue({ kind: 'suspended' });
 
     await service.login(loginDto).catch(() => undefined);
 
     expect(signAsync).not.toHaveBeenCalled();
+  });
+
+  it('Given a locked account, When logging in even with the correct password, Then the account is locked', async () => {
+    findCredentialsByEmail.mockResolvedValue(credentials);
+    processLoginAttempt.mockResolvedValue({
+      kind: 'locked',
+      retryAfterSeconds: 600,
+    });
+
+    const loggingIn = service.login(loginDto);
+
+    await expect(loggingIn).rejects.toMatchObject({
+      code: ErrorCode.ACCOUNT_LOCKED,
+      retryAfterSeconds: 600,
+    });
+  });
+
+  it('Given a locked account, When logging in fails, Then no attempt is recorded', async () => {
+    findCredentialsByEmail.mockResolvedValue(credentials);
+    processLoginAttempt.mockResolvedValue({
+      kind: 'locked',
+      retryAfterSeconds: 600,
+    });
+
+    await service.login(loginDto).catch(() => undefined);
+
+    expect(processLoginAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it('Given an unknown email, When logging in fails, Then the account lockout is never checked', async () => {
+    findCredentialsByEmail.mockResolvedValue(null);
+
+    await service.login(loginDto).catch(() => undefined);
+
+    expect(processLoginAttempt).not.toHaveBeenCalled();
   });
 });
