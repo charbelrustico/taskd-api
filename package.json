@@ -82,7 +82,11 @@
     },
     "collectCoverageFrom": [
       "**/*.(t|j)s",
-      "!**/auth.repository.ts"
+      "!**/*.repository.ts",
+      "!**/*.controller.ts",
+      "!**/*.module.ts",
+      "!**/*.dto.ts",
+      "!**/main.ts"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",

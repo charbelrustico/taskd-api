@@ -6,7 +6,7 @@ interface MockQueryResult {
   rowCount: number;
 }
 
-describe('AuthRepository processLoginAttempt', () => {
+describe('US-05 AuthRepository processLoginAttempt', () => {
   let repository: AuthRepository;
   let query: jest.Mock<Promise<MockQueryResult>, [string, unknown[]?]>;
   let release: jest.Mock;
@@ -59,7 +59,7 @@ describe('AuthRepository processLoginAttempt', () => {
     repository = new AuthRepository(pool);
   });
 
-  it('serializes attempts and skips password verification while locked', async () => {
+  it('Given a locked account, When a login attempt is processed, Then verification and session creation are skipped', async () => {
     failedCount = 5;
     lastFailedAt = new Date();
     const verifyPassword = jest.fn().mockResolvedValue(true);
@@ -69,60 +69,78 @@ describe('AuthRepository processLoginAttempt', () => {
       verifyPassword,
     );
 
-    expect(outcome).toMatchObject({ kind: 'locked' });
-    expect(verifyPassword).not.toHaveBeenCalled();
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('FOR UPDATE'), [
-      'user-1',
-    ]);
-    expect(
-      query.mock.calls.some(([sql]) =>
+    expect({
+      outcome,
+      passwordVerificationCalls: verifyPassword.mock.calls.length,
+      lockQueryParameters: query.mock.calls.find(([sql]) =>
+        String(sql).includes('FOR UPDATE'),
+      )?.[1],
+      loginAttemptInserts: query.mock.calls.filter(([sql]) =>
         String(sql).includes('INSERT INTO identity.login_attempts'),
-      ),
-    ).toBe(false);
-    expect(query).toHaveBeenLastCalledWith('COMMIT');
-    expect(release).toHaveBeenCalled();
+      ).length,
+      lastQuery: query.mock.calls[query.mock.calls.length - 1]?.[0],
+      releaseCalls: release.mock.calls.length,
+    }).toEqual({
+      outcome: { kind: 'locked', retryAfterSeconds: 900 },
+      passwordVerificationCalls: 0,
+      lockQueryParameters: ['user-1'],
+      loginAttemptInserts: 0,
+      lastQuery: 'COMMIT',
+      releaseCalls: 1,
+    });
   });
 
-  it('records a failed password attempt without creating a session', async () => {
+  it('Given an invalid password, When a login attempt is processed, Then the attempt is recorded without a session', async () => {
+    const verifyPassword = jest.fn().mockResolvedValue(false);
+
     const outcome = await repository.processLoginAttempt(
       'user-1',
-      jest.fn().mockResolvedValue(false),
+      verifyPassword,
     );
 
-    expect(outcome).toEqual({ kind: 'invalid' });
-    expect(
-      query.mock.calls.filter(([sql]) =>
+    expect({
+      outcome,
+      loginAttemptInserts: query.mock.calls.filter(([sql]) =>
         String(sql).includes('INSERT INTO identity.login_attempts'),
-      ),
-    ).toHaveLength(1);
-    expect(
-      query.mock.calls.some(([sql]) =>
+      ).length,
+      sessionInserts: query.mock.calls.filter(([sql]) =>
         String(sql).includes('INSERT INTO identity.sessions'),
-      ),
-    ).toBe(false);
+      ).length,
+    }).toEqual({
+      outcome: { kind: 'invalid' },
+      loginAttemptInserts: 1,
+      sessionInserts: 0,
+    });
   });
 
-  it('creates a session atomically for a valid active account', async () => {
+  it('Given a valid active account, When a login attempt is processed, Then a session is created atomically', async () => {
     const outcome = await repository.processLoginAttempt(
       'user-1',
       jest.fn().mockResolvedValue(true),
     );
 
-    expect(outcome).toEqual({ kind: 'success', sessionId: 'session-1' });
-    expect(query.mock.calls[0][0]).toBe('BEGIN');
-    expect(query.mock.calls[query.mock.calls.length - 1]?.[0]).toBe('COMMIT');
-    expect(
-      query.mock.calls.findIndex(([sql]) =>
-        String(sql).includes('INSERT INTO identity.sessions'),
-      ),
-    ).toBeGreaterThan(
-      query.mock.calls.findIndex(([sql]) =>
-        String(sql).includes('INSERT INTO identity.login_attempts'),
-      ),
+    const loginAttemptInsertIndex = query.mock.calls.findIndex(([sql]) =>
+      String(sql).includes('INSERT INTO identity.login_attempts'),
     );
+    const sessionInsertIndex = query.mock.calls.findIndex(([sql]) =>
+      String(sql).includes('INSERT INTO identity.sessions'),
+    );
+
+    expect({
+      outcome,
+      transactionStarted: query.mock.calls[0]?.[0] === 'BEGIN',
+      transactionCommitted:
+        query.mock.calls[query.mock.calls.length - 1]?.[0] === 'COMMIT',
+      sessionCreatedAfterAttempt: sessionInsertIndex > loginAttemptInsertIndex,
+    }).toEqual({
+      outcome: { kind: 'success', sessionId: 'session-1' },
+      transactionStarted: true,
+      transactionCommitted: true,
+      sessionCreatedAfterAttempt: true,
+    });
   });
 
-  it('does not open a session for a suspended account with a valid password', async () => {
+  it('Given a suspended account, When a valid password is supplied, Then no session is created', async () => {
     isSuspended = true;
 
     const outcome = await repository.processLoginAttempt(
@@ -130,11 +148,14 @@ describe('AuthRepository processLoginAttempt', () => {
       jest.fn().mockResolvedValue(true),
     );
 
-    expect(outcome).toEqual({ kind: 'suspended' });
-    expect(
-      query.mock.calls.some(([sql]) =>
+    expect({
+      outcome,
+      sessionInserts: query.mock.calls.filter(([sql]) =>
         String(sql).includes('INSERT INTO identity.sessions'),
-      ),
-    ).toBe(false);
+      ).length,
+    }).toEqual({
+      outcome: { kind: 'suspended' },
+      sessionInserts: 0,
+    });
   });
 });

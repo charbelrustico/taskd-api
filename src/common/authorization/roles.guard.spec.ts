@@ -27,28 +27,32 @@ describe('US-03 RolesGuard', () => {
   it('Given a route without capability metadata, When checking access, Then it is allowed', () => {
     reflector.getAllAndOverride.mockReturnValue(undefined);
 
-    expect(guard.canActivate(makeContext())).toBe(true);
+    const allowed = guard.canActivate(makeContext());
+
+    expect(allowed).toBe(true);
   });
 
   it('Given a delegator route, When a both user accesses it, Then the capability is granted', () => {
     reflector.getAllAndOverride.mockReturnValue(['delegator']);
 
-    expect(guard.canActivate(makeContext('both'))).toBe(true);
+    const allowed = guard.canActivate(makeContext('both'));
+
+    expect(allowed).toBe(true);
   });
 
   it('Given a collaborator route, When a delegator accesses it, Then access is forbidden', () => {
     reflector.getAllAndOverride.mockReturnValue(['collaborator']);
 
-    expect(() => guard.canActivate(makeContext('delegator'))).toThrow(
-      'Required capability is missing',
-    );
+    const checkAccess = () => guard.canActivate(makeContext('delegator'));
+
+    expect(checkAccess).toThrow('Required capability is missing');
   });
 
   it('Given a protected route without an authenticated user, When checking access, Then authentication is required', () => {
     reflector.getAllAndOverride.mockReturnValue(['collaborator']);
 
-    expect(() => guard.canActivate(makeContext())).toThrow(
-      'Authentication required',
-    );
+    const checkAccess = () => guard.canActivate(makeContext());
+
+    expect(checkAccess).toThrow('Authentication required');
   });
 });

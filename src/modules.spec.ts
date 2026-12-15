@@ -8,6 +8,8 @@ import { AuthModule } from './modules/identity/auth/auth.module';
 import { AuthRepository } from './modules/identity/auth/repositories/auth.repository';
 import { AuthService } from './modules/identity/auth/auth.service';
 import { SessionGuard } from './modules/identity/auth/guards/session.guard';
+import { OfferModule } from './modules/offer/offer.module';
+import { ProfilesModule } from './modules/identity/profiles/profiles.module';
 
 jest.mock('@nestjs/config', () => ({
   ConfigModule: {
@@ -107,6 +109,32 @@ describe('TECH-09 AuthModule', () => {
 
   it('Given the auth module, When reading its providers, Then SessionGuard is registered', () => {
     const moduleClass = AuthModule;
+
+    const providers = Reflect.getMetadata(
+      'providers',
+      moduleClass,
+    ) as unknown[];
+
+    expect(providers).toContain(SessionGuard);
+  });
+});
+
+describe('TECH-10 ProfilesModule', () => {
+  it('Given the profiles module, When reading its providers, Then SessionGuard is registered', () => {
+    const moduleClass = ProfilesModule;
+
+    const providers = Reflect.getMetadata(
+      'providers',
+      moduleClass,
+    ) as unknown[];
+
+    expect(providers).toContain(SessionGuard);
+  });
+});
+
+describe('TECH-11 OfferModule', () => {
+  it('Given the offer module, When reading its providers, Then SessionGuard is registered', () => {
+    const moduleClass = OfferModule;
 
     const providers = Reflect.getMetadata(
       'providers',

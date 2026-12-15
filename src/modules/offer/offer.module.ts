@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { RolesGuard } from '../../common/authorization/roles.guard';
+import { AuthModule } from '../identity/auth/auth.module';
+import { SessionGuard } from '../identity/auth/guards/session.guard';
 import { IdentityModule } from '../identity/identity.module';
 import { OfferController } from './offer.controller';
 import { OfferRepository } from './offer.repository';
@@ -12,7 +14,7 @@ import { QuizRepository } from './quiz/quiz.repository';
 import { QuizService } from './quiz/quiz.service';
 
 @Module({
-  imports: [IdentityModule],
+  imports: [IdentityModule, AuthModule],
   controllers: [OfferController, QuizController, ApplicationsController],
   providers: [
     OfferRepository,
@@ -20,6 +22,7 @@ import { QuizService } from './quiz/quiz.service';
     QuizRepository,
     QuizService,
     RolesGuard,
+    SessionGuard,
     ApplicationsRepository,
     ApplicationsService,
   ],
