@@ -24,9 +24,25 @@ export class FilesService {
     private readonly storage: StorageService,
   ) {}
 
-  async upload(user: PublicUser, taskId: string, file: { originalname: string; size: number; buffer: Buffer; mimetype?: string } | undefined) {
+  async upload(
+    user: PublicUser,
+    taskId: string,
+    file:
+      | {
+          originalname: string;
+          size: number;
+          buffer: Buffer;
+          mimetype?: string;
+        }
+      | undefined,
+  ) {
     if (!file) {
-      throw new AppException({ statusCode: 400, code: ErrorCode.VALIDATION_ERROR, message: 'File is required', fieldErrors: { file: { code: 'REQUIRED' } } });
+      throw new AppException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'File is required',
+        fieldErrors: { file: { code: 'REQUIRED' } },
+      });
     }
     const task = await this.repo.getTaskOwner(taskId);
     if (!task) throw notFound('Task not found');
@@ -34,15 +50,28 @@ export class FilesService {
 
     const ext = (file.originalname.split('.').pop() || '').toLowerCase();
     if (!ALLOWED[ext]) {
-      throw new AppException({ statusCode: 400, code: ErrorCode.VALIDATION_ERROR, message: 'File type not allowed', fieldErrors: { file: { code: 'INVALID_TYPE' } } });
+      throw new AppException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'File type not allowed',
+        fieldErrors: { file: { code: 'INVALID_TYPE' } },
+      });
     }
     if (!file.size || file.size <= 0 || file.size > MAX_SIZE) {
-      throw new AppException({ statusCode: 400, code: ErrorCode.VALIDATION_ERROR, message: 'File size is invalid', fieldErrors: { file: { code: 'INVALID_SIZE', params: { max: MAX_SIZE } } } });
+      throw new AppException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'File size is invalid',
+        fieldErrors: {
+          file: { code: 'INVALID_SIZE', params: { max: MAX_SIZE } },
+        },
+      });
     }
 
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
     const key = `tasks/${taskId}/${randomUUID()}.${ext === 'jpeg' ? 'jpg' : ext}`;
-    const contentType = ALLOWED[ext] || file.mimetype || 'application/octet-stream';
+    const contentType =
+      ALLOWED[ext] || file.mimetype || 'application/octet-stream';
     await this.storage.putObject(key, file.buffer, contentType);
 
     try {
@@ -70,7 +99,11 @@ export class FilesService {
     const file = await this.repo.getById(fileId);
     if (!file) throw notFound('File not found');
     const obj = await this.storage.getObject(file.path);
-    return { file, stream: obj.body, contentType: obj.contentType || mimeFor(file.type) };
+    return {
+      file,
+      stream: obj.body,
+      contentType: obj.contentType || mimeFor(file.type),
+    };
   }
 
   async delete(user: PublicUser, fileId: string) {
@@ -89,8 +122,16 @@ function mimeFor(type: string): string {
 }
 
 function notFound(message: string): AppException {
-  return new AppException({ statusCode: 404, code: ErrorCode.RESOURCE_NOT_FOUND, message });
+  return new AppException({
+    statusCode: 404,
+    code: ErrorCode.RESOURCE_NOT_FOUND,
+    message,
+  });
 }
 function forbidden(): AppException {
-  return new AppException({ statusCode: 403, code: ErrorCode.NOT_OWNER, message: 'Resource is owned by another user' });
+  return new AppException({
+    statusCode: 403,
+    code: ErrorCode.NOT_OWNER,
+    message: 'Resource is owned by another user',
+  });
 }

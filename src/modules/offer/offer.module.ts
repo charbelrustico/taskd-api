@@ -19,7 +19,12 @@ import { StorageService } from './files/storage.service';
 
 @Module({
   imports: [IdentityModule, AuthModule],
-  controllers: [OfferController, QuizController, ApplicationsController, FilesController],
+  controllers: [
+    OfferController,
+    QuizController,
+    ApplicationsController,
+    FilesController,
+  ],
   providers: [
     OfferRepository,
     OfferService,

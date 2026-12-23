@@ -11,14 +11,27 @@
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiCookieAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCookieAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
+import type { Readable } from 'stream';
 import { RequireRoles } from '../../../common/authorization/require-roles.decorator';
 import { RolesGuard } from '../../../common/authorization/roles.guard';
 import { CurrentUser } from '../../identity/auth/decorators/current-session.decorator';
 import { SessionGuard } from '../../identity/auth/guards/session.guard';
 import type { PublicUser } from '../../identity/auth/types/registration';
 import { FilesService } from './files.service';
+
+type UploadedFilePayload = {
+  originalname: string;
+  size: number;
+  buffer: Buffer;
+  mimetype?: string;
+};
 
 @ApiTags('files')
 @ApiCookieAuth('taskd_session')
@@ -35,14 +48,14 @@ export class FilesController {
   async upload(
     @CurrentUser() user: PublicUser,
     @Param('id', new ParseUUIDPipe()) taskId: string,
-    @UploadedFile() file: any,
+    @UploadedFile() file: UploadedFilePayload | undefined,
   ) {
     return this.files.upload(user, taskId, file);
   }
 
   @Get('tasks/:id/files')
   @RequireRoles('delegator', 'collaborator')
-  @ApiOperation({ summary: 'Lister les pièces jointes d’une tâche' })
+  @ApiOperation({ summary: "Lister les pièces jointes d'une tâche" })
   async list(
     @CurrentUser() user: PublicUser,
     @Param('id', new ParseUUIDPipe()) taskId: string,
@@ -58,10 +71,16 @@ export class FilesController {
     @Param('id', new ParseUUIDPipe()) fileId: string,
     @Res() res: Response,
   ) {
-    const { file, stream, contentType } = await this.files.download(user, fileId);
+    const { file, stream, contentType } = await this.files.download(
+      user,
+      fileId,
+    );
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', `inline; filename="${file.name.replace(/"/g, '')}"`);
-    (stream as any).pipe(res);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${file.name.replace(/"/g, '')}"`,
+    );
+    (stream as Readable).pipe(res);
   }
 
   @Delete('files/:id')
