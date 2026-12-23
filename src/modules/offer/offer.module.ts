@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { RolesGuard } from '../../common/authorization/roles.guard';
 import { AuthModule } from '../identity/auth/auth.module';
 import { SessionGuard } from '../identity/auth/guards/session.guard';
@@ -12,10 +12,19 @@ import { ApplicationsService } from './applications/applications.service';
 import { QuizController } from './quiz/quiz.controller';
 import { QuizRepository } from './quiz/quiz.repository';
 import { QuizService } from './quiz/quiz.service';
+import { FilesController } from './files/files.controller';
+import { FilesRepository } from './files/files.repository';
+import { FilesService } from './files/files.service';
+import { StorageService } from './files/storage.service';
 
 @Module({
   imports: [IdentityModule, AuthModule],
-  controllers: [OfferController, QuizController, ApplicationsController],
+  controllers: [
+    OfferController,
+    QuizController,
+    ApplicationsController,
+    FilesController,
+  ],
   providers: [
     OfferRepository,
     OfferService,
@@ -25,6 +34,9 @@ import { QuizService } from './quiz/quiz.service';
     SessionGuard,
     ApplicationsRepository,
     ApplicationsService,
+    FilesRepository,
+    FilesService,
+    StorageService,
   ],
   exports: [
     OfferService,
@@ -33,6 +45,7 @@ import { QuizService } from './quiz/quiz.service';
     QuizRepository,
     ApplicationsService,
     ApplicationsRepository,
+    FilesService,
   ],
 })
 export class OfferModule {}

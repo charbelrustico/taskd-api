@@ -154,6 +154,20 @@ check_conventions() {
   ' "$compose")"
   [[ -n "$db_profile" ]] || problem "le service db doit appartenir au profil db"
 
+  local minio_profile minio_public_ports
+  minio_profile="$(awk '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { in_minio = ($0 ~ /^  minio:/) }
+    in_minio && /^[[:space:]]+-[[:space:]]+storage[[:space:]]*$/ { print "found" }
+  ' "$compose")"
+  [[ -n "$minio_profile" ]] || problem "le service minio doit appartenir au profil storage"
+  minio_public_ports="$(awk '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { in_minio = ($0 ~ /^  minio:/) }
+    in_minio && /^[[:space:]]+ports:/ { in_ports = 1; next }
+    in_minio && in_ports && /^[[:space:]]+-[[:space:]]*"/ && $0 !~ /127\.0\.0\.1:/ { print "found" }
+    in_minio && in_ports && /^[[:space:]]+[^ -]/ { in_ports = 0 }
+  ' "$compose")"
+  [[ -z "$minio_public_ports" ]] || problem "minio ne doit publier aucun port public (loopback 127.0.0.1 uniquement pour la console)"
+
   local secret_pattern='-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}'
   if grep -R -n -I -E \
     --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=.next --exclude-dir=coverage \
@@ -326,8 +340,10 @@ run_remote() {
   export IMAGE_TAG="$image_tag" HOST_PORT="$host_port" APP_PORT="${VALUES[APP_PORT]}" HEALTH_PATH="${VALUES[HEALTH_PATH]}"
   compose=(docker compose --project-directory "$SCRIPT_DIR" --file "$SCRIPT_DIR/compose.yml" --project-name "$project")
   if [[ "$component" == "backend" ]]; then
-    compose+=(--profile db)
+    compose+=(--profile db --profile storage)
     grep -q -E '^POSTGRES_PASSWORD=.+' "$SCRIPT_DIR/.env" || fail "POSTGRES_PASSWORD absent du fichier .env distant"
+    grep -q -E '^STORAGE_ACCESS_KEY=.+' "$SCRIPT_DIR/.env" || fail "STORAGE_ACCESS_KEY absent du fichier .env distant"
+    grep -q -E '^STORAGE_SECRET_KEY=.+' "$SCRIPT_DIR/.env" || fail "STORAGE_SECRET_KEY absent du fichier .env distant"
   fi
 
   rollback() {
@@ -342,6 +358,7 @@ run_remote() {
   if [[ "$component" == "backend" ]]; then
     [[ "$target_env" != "prod" ]] || backup_database "$project"
     "${compose[@]}" up -d --wait db || fail "la base ne démarre pas"
+    "${compose[@]}" up -d --wait minio || fail "le stockage MinIO ne démarre pas"
     if [[ -n "${VALUES[MIGRATE_CMD]}" ]]; then
       echo "Migrations : ${VALUES[MIGRATE_CMD]}"
       # shellcheck disable=SC2086

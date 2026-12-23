@@ -382,9 +382,9 @@ export class OfferRepository {
               t.max_budget, t.required_level, t.places_count, t.offer_id
        FROM offer.tasks t
        WHERE t.offer_id = $1
-         AND ($3::boolean OR t.status IN ('published','selecting'))
+         AND ($2::boolean OR t.status IN ('published','selecting'))
        ORDER BY t.created_at, t.id`,
-      [offerId, userId, isOwner],
+      [offerId, isOwner],
     );
     return Promise.all(result.rows.map((row) => this.mapTaskWithSkills(row)));
   }

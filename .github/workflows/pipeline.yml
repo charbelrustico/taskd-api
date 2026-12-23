@@ -1,6 +1,7 @@
 name: Pipeline
 
-# Pull request vers develop ou main : le job "check" vérifie, rien n'est déployé.
+# PR vers develop pour les changements; seule une PR develop -> main est admise.
+# Toute PR lance le job "check"; aucun déploiement n'est effectué sur une PR.
 # Push sur develop : check puis déploiement dev.
 # Push sur main (fusion de la pull request develop -> main) : check puis déploiement prod.
 # Le même fichier sert au frontend et au backend : COMPONENT, dans deploy/deploy.env, décide.
@@ -31,6 +32,11 @@ jobs:
       API_URL: https://api.example.invalid
       NEXT_PUBLIC_APP_URL: http://localhost:3000
     steps:
+      - name: Enforce develop-to-main release flow
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && (github.head_ref != 'develop' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::Les pull requests vers main doivent provenir de la branche develop du dépôt."
+          exit 1
       - name: Checkout
         uses: actions/checkout@v7
       - name: Install pnpm
@@ -98,6 +104,10 @@ jobs:
           DB_PASSWORD_PROD: ${{ secrets.DB_PASSWORD_PROD }}
           JWT_SECRET_DEV: ${{ secrets.JWT_SECRET_DEV }}
           JWT_SECRET_PROD: ${{ secrets.JWT_SECRET_PROD }}
+          STORAGE_ACCESS_KEY_DEV: ${{ secrets.STORAGE_ACCESS_KEY_DEV }}
+          STORAGE_ACCESS_KEY_PROD: ${{ secrets.STORAGE_ACCESS_KEY_PROD }}
+          STORAGE_SECRET_KEY_DEV: ${{ secrets.STORAGE_SECRET_KEY_DEV }}
+          STORAGE_SECRET_KEY_PROD: ${{ secrets.STORAGE_SECRET_KEY_PROD }}
         run: |
           for name in SSH_PRIVATE_KEY SSH_HOST SSH_USER; do
             [[ -n "${!name}" ]] || { echo "::error::Le secret $name est absent (Settings, Secrets and variables, Actions)"; exit 1; }
@@ -105,14 +115,24 @@ jobs:
 
           if [[ "$TARGET_ENV" == "prod" ]]; then
             DB_PASSWORD="$DB_PASSWORD_PROD"; JWT_SECRET="$JWT_SECRET_PROD"; DB_SECRET_NAME="DB_PASSWORD_PROD"
+            STORAGE_ACCESS_KEY="$STORAGE_ACCESS_KEY_PROD"; STORAGE_SECRET_KEY="$STORAGE_SECRET_KEY_PROD"
+            MINIO_CONSOLE_PORT=9002
           else
             DB_PASSWORD="$DB_PASSWORD_DEV"; JWT_SECRET="$JWT_SECRET_DEV"; DB_SECRET_NAME="DB_PASSWORD_DEV"
+            STORAGE_ACCESS_KEY="$STORAGE_ACCESS_KEY_DEV"; STORAGE_SECRET_KEY="$STORAGE_SECRET_KEY_DEV"
+            MINIO_CONSOLE_PORT=9001
           fi
 
           if [[ "$COMPONENT" == "backend" ]]; then
             [[ -n "$DB_PASSWORD" ]] || { echo "::error::Le secret $DB_SECRET_NAME est absent"; exit 1; }
             [[ "$DB_PASSWORD" =~ ^[A-Za-z0-9_-]+$ ]] \
               || { echo "::error::$DB_SECRET_NAME ne doit contenir que des lettres, des chiffres, - ou _"; exit 1; }
+            [[ -n "$STORAGE_ACCESS_KEY" ]] || { echo "::error::Le secret STORAGE_ACCESS_KEY_${TARGET_ENV^^} est absent"; exit 1; }
+            [[ -n "$STORAGE_SECRET_KEY" ]] || { echo "::error::Le secret STORAGE_SECRET_KEY_${TARGET_ENV^^} est absent"; exit 1; }
+            [[ "$STORAGE_ACCESS_KEY" =~ ^[A-Za-z0-9_-]{3,}$ ]] \
+              || { echo "::error::STORAGE_ACCESS_KEY_${TARGET_ENV^^} doit contenir au moins 3 lettres/chiffres/-/_"; exit 1; }
+            [[ "$STORAGE_SECRET_KEY" =~ ^[A-Za-z0-9_-]{8,}$ ]] \
+              || { echo "::error::STORAGE_SECRET_KEY_${TARGET_ENV^^} doit contenir au moins 8 lettres/chiffres/-/_"; exit 1; }
           fi
           if [[ -n "$JWT_SECRET" && ! "$JWT_SECRET" =~ ^[A-Za-z0-9_-]+$ ]]; then
             echo "::error::Le secret JWT ne doit contenir que des lettres, des chiffres, - ou _"; exit 1
@@ -148,6 +168,11 @@ jobs:
               echo "POSTGRES_PASSWORD=${DB_PASSWORD}"
               echo "DATABASE_URL=postgresql://taskd:${DB_PASSWORD}@db:5432/taskd"
               echo "CORS_ORIGIN=http://${SSH_HOST}:${PEER_PORT}"
+              echo "STORAGE_ACCESS_KEY=${STORAGE_ACCESS_KEY}"
+              echo "STORAGE_SECRET_KEY=${STORAGE_SECRET_KEY}"
+              echo "STORAGE_BUCKET=taskd"
+              echo "STORAGE_REGION=us-east-1"
+              echo "MINIO_CONSOLE_PORT=${MINIO_CONSOLE_PORT}"
             else
               echo "API_URL=http://${SSH_HOST}:${PEER_PORT}"
               echo "NEXT_PUBLIC_APP_URL=http://${SSH_HOST}:${HOST_PORT}"
