@@ -92,6 +92,14 @@ Le seed crée aussi des compétences, quiz/questions/options et candidatures de 
 - Validations : extensions `jpg`, `jpeg`, `png`, `pdf`, `docx`, `ppt`, `pptx` ; taille max 30 Mo.
 - La clé objet (`tasks/<taskId>/<uuid>.<ext>`) est stockée dans `offer.files.path` ; le binaire est dans MinIO (pas en base). Seul le délégateur propriétaire de la tâche gère ses fichiers.
 
+### Déploiement serveur (MinIO)
+
+`deploy/compose.yml` déclare le service `minio` (profil `storage`, image `bitnamilegacy/minio:latest`, volume `storage-data`, données `/bitnami/minio/data`) activé par `deploy.sh remote` pour le backend :
+
+- **Aucun port public** (contrainte : 4 ports publics par équipe). L'API MinIO (`9000`) reste sur le réseau Docker interne (`STORAGE_ENDPOINT=http://minio:9000`) ; la console (`9001`) est bindée uniquement en `127.0.0.1` sur le serveur (`MINIO_CONSOLE_PORT` = `9001` en dev, `9002` en prod) et accessible par tunnel SSH : `ssh -L 9001:127.0.0.1:9001 ubuntu@<IP>` (dev) ou `ssh -L 9002:127.0.0.1:9002 ubuntu@<IP>` (prod).
+- **Secrets GitHub Actions à renseigner** (jamais `minioadmin` en prod) : `STORAGE_ACCESS_KEY_DEV`, `STORAGE_SECRET_KEY_DEV`, `STORAGE_ACCESS_KEY_PROD`, `STORAGE_SECRET_KEY_PROD` (respectivement ≥ 3 et ≥ 8 caractères alphanumériques / `-` / `_`). Le pipeline les écrit dans le `.env` distant et les utilise comme `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` ainsi que `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` côté `app`. Si un secret manque, le déploiement échoue explicitement avant toute mise en ligne.
+- Le bucket (`taskd`) est créé automatiquement au premier upload ; les identifiants locaux `minioadmin` ne servent qu'au `docker-compose.yml` de développement.
+
 ## Arborescence
 
 ```

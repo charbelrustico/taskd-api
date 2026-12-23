@@ -8,6 +8,12 @@ services:
       - .env
     environment:
       PORT: "${APP_PORT:-3000}"
+      STORAGE_ENDPOINT: "http://minio:9000"
+      STORAGE_REGION: "${STORAGE_REGION:-us-east-1}"
+      STORAGE_BUCKET: "${STORAGE_BUCKET:-taskd}"
+      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY is set by the pipeline}"
+      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY is set by the pipeline}"
+      STORAGE_FORCE_PATH_STYLE: "true"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:${APP_PORT:-3000}${HEALTH_PATH:-/health}"]
       interval: 10s
@@ -16,6 +22,9 @@ services:
       start_period: 15s
     depends_on:
       db:
+        condition: service_healthy
+        required: false
+      minio:
         condition: service_healthy
         required: false
     restart: unless-stopped
@@ -42,5 +51,28 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Stockage fichiers : profil "storage", réseau Docker interne uniquement.
+  # Aucun port public : la console (9001) est bindée en loopback serveur pour un tunnel SSH.
+  minio:
+    profiles:
+      - storage
+    image: bitnamilegacy/minio:latest
+    command: server /bitnami/minio/data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: "${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY is set by the pipeline}"
+      MINIO_ROOT_PASSWORD: "${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY is set by the pipeline}"
+    ports:
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - storage-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 5s bash -c ':> /dev/tcp/127.0.0.1/9000' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
 volumes:
   db-data:
+  storage-data:
