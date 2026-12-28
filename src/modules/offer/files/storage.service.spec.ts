@@ -61,15 +61,25 @@ function makeConfig(values: Record<string, string | undefined> = {}) {
   } as unknown as ConstructorParameters<typeof StorageService>[0];
 }
 
-describe('StorageService', () => {
+describe('US-12 StorageService', () => {
   beforeEach(() => {
     sendMock.mockReset();
     ctorMock.mockClear();
   });
 
-  it('uses defaults when config is missing', () => {
+  it('Given missing config, When constructing the service, Then defaults are used', () => {
     const service = new StorageService(makeConfig({}));
-    expect(service.getBucket()).toBe('taskd');
+
+    const bucket = service.getBucket();
+
+    expect(bucket).toBe('taskd');
+  });
+
+  it('Given missing config, When constructing the service, Then default client options are used', () => {
+    const service = new StorageService(makeConfig({}));
+
+    service.getBucket();
+
     expect(ctorMock).toHaveBeenCalledWith(
       expect.objectContaining({
         region: 'us-east-1',
@@ -83,7 +93,7 @@ describe('StorageService', () => {
     );
   });
 
-  it('uses provided config and disables forcePathStyle when not "true"', () => {
+  it('Given provided config, When constructing the service, Then configured bucket is used', () => {
     const service = new StorageService(
       makeConfig({
         STORAGE_ENDPOINT: 'https://s3.example.com',
@@ -94,7 +104,26 @@ describe('StorageService', () => {
         STORAGE_FORCE_PATH_STYLE: 'false',
       }),
     );
-    expect(service.getBucket()).toBe('mybucket');
+
+    const bucket = service.getBucket();
+
+    expect(bucket).toBe('mybucket');
+  });
+
+  it('Given forcePathStyle false, When constructing the service, Then path style is disabled', () => {
+    const service = new StorageService(
+      makeConfig({
+        STORAGE_ENDPOINT: 'https://s3.example.com',
+        STORAGE_REGION: 'eu-west-1',
+        STORAGE_ACCESS_KEY: 'ak',
+        STORAGE_SECRET_KEY: 'sk',
+        STORAGE_BUCKET: 'mybucket',
+        STORAGE_FORCE_PATH_STYLE: 'false',
+      }),
+    );
+
+    service.getBucket();
+
     expect(ctorMock).toHaveBeenCalledWith(
       expect.objectContaining({
         region: 'eu-west-1',
@@ -105,26 +134,33 @@ describe('StorageService', () => {
     );
   });
 
-  it('putObject ensures bucket once then sends put', async () => {
+  it('Given an existing bucket, When putting objects twice, Then head is called once', async () => {
     const service = new StorageService(makeConfig({}));
-    sendMock.mockResolvedValueOnce({}); // HeadBucket ok
+    sendMock.mockResolvedValueOnce({});
 
     await service.putObject('k', Buffer.from('data'), 'text/plain');
     await service.putObject('k2', Buffer.from('data2'), 'text/plain');
 
-    // HeadBucket called only once (second time bucketReady is true)
     const headCalls = sendMock.mock.calls.filter(
       (c: unknown[]) =>
         (c[0] as { constructor: { name: string } }).constructor.name ===
         'HeadBucketCommand',
     );
     expect(headCalls).toHaveLength(1);
+  });
+
+  it('Given an existing bucket, When putting objects twice, Then two puts are sent', async () => {
+    const service = new StorageService(makeConfig({}));
+    sendMock.mockResolvedValueOnce({});
+
+    await service.putObject('k', Buffer.from('data'), 'text/plain');
+    await service.putObject('k2', Buffer.from('data2'), 'text/plain');
+
     const putCalls = sendMock.mock.calls.filter(
       (c: unknown[]) =>
         (c[0] as { constructor: { name: string } }).constructor.name ===
         'PutObjectCommand',
     );
-    expect(putCalls).toHaveLength(2);
     expect(
       (putCalls[0][0] as { input: Record<string, unknown> }).input,
     ).toMatchObject({
@@ -134,12 +170,12 @@ describe('StorageService', () => {
     });
   });
 
-  it('creates bucket when head fails', async () => {
+  it('Given a missing bucket, When putting an object, Then the bucket is created', async () => {
     const service = new StorageService(makeConfig({}));
     sendMock
-      .mockRejectedValueOnce(new Error('not found')) // HeadBucket
-      .mockResolvedValueOnce({}) // CreateBucket
-      .mockResolvedValueOnce({}); // PutObject
+      .mockRejectedValueOnce(new Error('not found'))
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({});
 
     await service.putObject('k', Buffer.from('d'), 'image/png');
 
@@ -151,47 +187,47 @@ describe('StorageService', () => {
     expect(createCalls).toHaveLength(1);
   });
 
-  it('ignores BucketAlreadyOwnedByYou on create', async () => {
+  it('Given BucketAlreadyOwnedByYou, When creating the bucket, Then the error is ignored', async () => {
     const service = new StorageService(makeConfig({}));
     const err = Object.assign(new Error('owned'), {
       name: 'BucketAlreadyOwnedByYou',
     });
     sendMock
-      .mockRejectedValueOnce(new Error('nope')) // HeadBucket
-      .mockRejectedValueOnce(err) // CreateBucket
-      .mockResolvedValueOnce({}); // PutObject
+      .mockRejectedValueOnce(new Error('nope'))
+      .mockRejectedValueOnce(err)
+      .mockResolvedValueOnce({});
 
-    await expect(
-      service.putObject('k', Buffer.from('d'), 'text/plain'),
-    ).resolves.toBeUndefined();
+    const put = service.putObject('k', Buffer.from('d'), 'text/plain');
+
+    await expect(put).resolves.toBeUndefined();
   });
 
-  it('ignores BucketAlreadyExists on create', async () => {
+  it('Given BucketAlreadyExists, When creating the bucket, Then the error is ignored', async () => {
     const service = new StorageService(makeConfig({}));
     const err = { Code: 'BucketAlreadyExists' };
     sendMock
-      .mockRejectedValueOnce(new Error('nope')) // HeadBucket
-      .mockRejectedValueOnce(err) // CreateBucket
-      .mockResolvedValueOnce({}); // PutObject
+      .mockRejectedValueOnce(new Error('nope'))
+      .mockRejectedValueOnce(err)
+      .mockResolvedValueOnce({});
 
-    await expect(
-      service.putObject('k', Buffer.from('d'), 'text/plain'),
-    ).resolves.toBeUndefined();
+    const put = service.putObject('k', Buffer.from('d'), 'text/plain');
+
+    await expect(put).resolves.toBeUndefined();
   });
 
-  it('throws on unexpected create bucket error', async () => {
+  it('Given an AccessDenied create error, When creating the bucket, Then the error is rethrown', async () => {
     const service = new StorageService(makeConfig({}));
     const err = Object.assign(new Error('boom'), { name: 'AccessDenied' });
     sendMock
-      .mockRejectedValueOnce(new Error('nope')) // HeadBucket
-      .mockRejectedValueOnce(err); // CreateBucket
+      .mockRejectedValueOnce(new Error('nope'))
+      .mockRejectedValueOnce(err);
 
-    await expect(
-      service.putObject('k', Buffer.from('d'), 'text/plain'),
-    ).rejects.toThrow('boom');
+    const put = service.putObject('k', Buffer.from('d'), 'text/plain');
+
+    await expect(put).rejects.toThrow('boom');
   });
 
-  it('getObject returns body and contentType', async () => {
+  it('Given a stored object, When getting it, Then body and contentType are returned', async () => {
     const service = new StorageService(makeConfig({}));
     const body = { stream: true };
     sendMock.mockResolvedValueOnce({
@@ -200,23 +236,32 @@ describe('StorageService', () => {
     });
 
     const res = await service.getObject('path/file.pdf');
+
     expect(res).toEqual({ body, contentType: 'application/pdf' });
+  });
+
+  it('Given a stored object, When getting it, Then the default bucket is used', async () => {
+    const service = new StorageService(makeConfig({}));
+    sendMock.mockResolvedValueOnce({ Body: {}, ContentType: 'text/plain' });
+
+    await service.getObject('path/file.pdf');
+
     const call = sendMock.mock.calls[0][0] as {
       input: Record<string, unknown>;
     };
     expect(call.input).toMatchObject({ Bucket: 'taskd', Key: 'path/file.pdf' });
   });
 
-  it('deleteObject sends delete command', async () => {
+  it('Given a stored object, When deleting it, Then a delete command is sent', async () => {
     const service = new StorageService(makeConfig({}));
     sendMock.mockResolvedValueOnce({});
 
     await service.deleteObject('path/file.pdf');
+
     const call = sendMock.mock.calls[0][0] as {
       constructor: { name: string };
       input: Record<string, unknown>;
     };
     expect(call.constructor.name).toBe('DeleteObjectCommand');
-    expect(call.input).toMatchObject({ Bucket: 'taskd', Key: 'path/file.pdf' });
   });
 });

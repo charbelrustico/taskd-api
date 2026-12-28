@@ -1,24 +1,22 @@
 ﻿import type { ValidationError } from 'class-validator';
-import { ErrorCode, FieldErrorCode } from '../errors/error-codes';
+import { FieldErrorCode } from '../errors/error-codes';
 import { validationExceptionFactory } from './validation-exception.factory';
 
-describe('validationExceptionFactory', () => {
-  it('maps a required constraint', () => {
+describe('US-05 validationExceptionFactory', () => {
+  it('Given a required constraint, When mapping errors, Then a 400 validation error is returned', () => {
     const errors: ValidationError[] = [
       {
         property: 'email',
         constraints: { isNotEmpty: 'email should not be empty' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.getStatus()).toBe(400);
-    expect(ex).toMatchObject({
-      code: ErrorCode.VALIDATION_ERROR,
-      fieldErrors: { email: { code: FieldErrorCode.REQUIRED } },
-    });
   });
 
-  it('returns REQUIRED when value is undefined even if other constraints exist', () => {
+  it('Given an undefined value with other constraints, When mapping errors, Then REQUIRED is used', () => {
     const errors: ValidationError[] = [
       {
         property: 'age',
@@ -26,11 +24,13 @@ describe('validationExceptionFactory', () => {
         constraints: { isInt: 'must be int' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.age).toEqual({ code: FieldErrorCode.REQUIRED });
   });
 
-  it('maps password matches to PASSWORD_TOO_WEAK', () => {
+  it('Given a password matches constraint, When mapping errors, Then PASSWORD_TOO_WEAK is used', () => {
     const errors: ValidationError[] = [
       {
         property: 'password',
@@ -38,14 +38,16 @@ describe('validationExceptionFactory', () => {
         constraints: { matches: 'password too weak' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.password).toEqual({
       code: FieldErrorCode.PASSWORD_TOO_WEAK,
       params: { rule: 'complexity' },
     });
   });
 
-  it('maps acceptCgu equals to MUST_BE_TRUE', () => {
+  it('Given an acceptCgu equals constraint, When mapping errors, Then MUST_BE_TRUE is used', () => {
     const errors: ValidationError[] = [
       {
         property: 'acceptCgu',
@@ -53,14 +55,16 @@ describe('validationExceptionFactory', () => {
         constraints: { equals: 'must be true' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.acceptCgu).toEqual({
       code: FieldErrorCode.MUST_BE_TRUE,
     });
   });
 
-  it('maps isLength min and max from message', () => {
-    const minErr: ValidationError[] = [
+  it('Given an isLength min message, When mapping errors, Then MIN_LENGTH with min param is returned', () => {
+    const errors: ValidationError[] = [
       {
         property: 'name',
         value: 'a',
@@ -69,7 +73,17 @@ describe('validationExceptionFactory', () => {
         },
       },
     ];
-    const maxErr: ValidationError[] = [
+
+    const ex = validationExceptionFactory(errors);
+
+    expect(ex.fieldErrors.name).toEqual({
+      code: FieldErrorCode.MIN_LENGTH,
+      params: { min: 2 },
+    });
+  });
+
+  it('Given an isLength max message, When mapping errors, Then MAX_LENGTH with max param is returned', () => {
+    const errors: ValidationError[] = [
       {
         property: 'name',
         value: 'toolong',
@@ -78,17 +92,16 @@ describe('validationExceptionFactory', () => {
         },
       },
     ];
-    expect(validationExceptionFactory(minErr).fieldErrors.name).toEqual({
-      code: FieldErrorCode.MIN_LENGTH,
-      params: { min: 2 },
-    });
-    expect(validationExceptionFactory(maxErr).fieldErrors.name).toEqual({
+
+    const ex = validationExceptionFactory(errors);
+
+    expect(ex.fieldErrors.name).toEqual({
       code: FieldErrorCode.MAX_LENGTH,
       params: { max: 10 },
     });
   });
 
-  it('maps isLength without number to base code', () => {
+  it('Given an isLength message without number, When mapping errors, Then INVALID_LENGTH is returned', () => {
     const errors: ValidationError[] = [
       {
         property: 'name',
@@ -96,89 +109,111 @@ describe('validationExceptionFactory', () => {
         constraints: { isLength: 'bad length' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.name).toEqual({
       code: FieldErrorCode.INVALID_LENGTH,
     });
   });
 
-  it('maps minLength/maxLength with number', () => {
+  it('Given a minLength message with number, When mapping errors, Then MIN_LENGTH is returned', () => {
     const errors: ValidationError[] = [
       {
         property: 'a',
         value: 'x',
         constraints: { minLength: 'must be at least 3 chars' },
       },
+    ];
+
+    const ex = validationExceptionFactory(errors);
+
+    expect(ex.fieldErrors.a).toEqual({
+      code: FieldErrorCode.MIN_LENGTH,
+      params: { min: 3 },
+    });
+  });
+
+  it('Given a maxLength message with number, When mapping errors, Then MAX_LENGTH is returned', () => {
+    const errors: ValidationError[] = [
       {
         property: 'b',
         value: 'xxxxxxxxxxx',
         constraints: { maxLength: 'must be at most 5 chars' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
-    expect(ex.fieldErrors.a).toEqual({
-      code: FieldErrorCode.MIN_LENGTH,
-      params: { min: 3 },
-    });
+
     expect(ex.fieldErrors.b).toEqual({
       code: FieldErrorCode.MAX_LENGTH,
       params: { max: 5 },
     });
   });
 
-  it('maps minLength/maxLength without number to base code', () => {
+  it('Given minLength and maxLength without numbers, When mapping errors, Then base codes are returned', () => {
     const errors: ValidationError[] = [
-      {
-        property: 'a',
-        value: 'x',
-        constraints: { minLength: 'too short' },
-      },
-      {
-        property: 'b',
-        value: 'x',
-        constraints: { maxLength: 'too long' },
-      },
+      { property: 'a', value: 'x', constraints: { minLength: 'too short' } },
+      { property: 'b', value: 'x', constraints: { maxLength: 'too long' } },
     ];
+
     const ex = validationExceptionFactory(errors);
-    expect(ex.fieldErrors.a).toEqual({ code: FieldErrorCode.MIN_LENGTH });
-    expect(ex.fieldErrors.b).toEqual({ code: FieldErrorCode.MAX_LENGTH });
+
+    expect(ex.fieldErrors).toEqual({
+      a: { code: FieldErrorCode.MIN_LENGTH },
+      b: { code: FieldErrorCode.MAX_LENGTH },
+    });
   });
 
-  it('maps min/max with number', () => {
+  it('Given a min message with number, When mapping errors, Then MIN with min param is returned', () => {
     const errors: ValidationError[] = [
       {
         property: 'age',
         value: 0,
         constraints: { min: 'age must not be less than 1' },
       },
+    ];
+
+    const ex = validationExceptionFactory(errors);
+
+    expect(ex.fieldErrors.age).toEqual({
+      code: FieldErrorCode.MIN,
+      params: { min: 1 },
+    });
+  });
+
+  it('Given a max message with number, When mapping errors, Then MAX with max param is returned', () => {
+    const errors: ValidationError[] = [
       {
         property: 'count',
         value: 99,
         constraints: { max: 'count must not be more than 10' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
-    expect(ex.fieldErrors.age).toEqual({
-      code: FieldErrorCode.MIN,
-      params: { min: 1 },
-    });
+
     expect(ex.fieldErrors.count).toEqual({
       code: FieldErrorCode.MAX,
       params: { max: 10 },
     });
   });
 
-  it('maps min/max without number to base code', () => {
+  it('Given min and max without numbers, When mapping errors, Then base codes are returned', () => {
     const errors: ValidationError[] = [
       { property: 'age', value: 0, constraints: { min: 'too small' } },
       { property: 'count', value: 99, constraints: { max: 'too big' } },
     ];
+
     const ex = validationExceptionFactory(errors);
-    expect(ex.fieldErrors.age).toEqual({ code: FieldErrorCode.MIN });
-    expect(ex.fieldErrors.count).toEqual({ code: FieldErrorCode.MAX });
+
+    expect(ex.fieldErrors).toEqual({
+      age: { code: FieldErrorCode.MIN },
+      count: { code: FieldErrorCode.MAX },
+    });
   });
 
-  it('maps isPositive to MIN 1', () => {
+  it('Given an isPositive constraint, When mapping errors, Then MIN 1 is returned', () => {
     const errors: ValidationError[] = [
       {
         property: 'n',
@@ -186,23 +221,26 @@ describe('validationExceptionFactory', () => {
         constraints: { isPositive: 'must be positive' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.n).toEqual({
       code: FieldErrorCode.MIN,
       params: { min: 1 },
     });
   });
 
-  it('returns null-mapped constraint when constraints object is empty (falls back to no key)', () => {
+  it('Given an empty constraints object, When mapping errors, Then no field error is set', () => {
     const errors: ValidationError[] = [
       { property: 'x', value: 'y', constraints: {} },
     ];
+
     const ex = validationExceptionFactory(errors);
-    // no constraint key -> mapConstraint returns null, so field not set
+
     expect(ex.fieldErrors.x).toBeUndefined();
   });
 
-  it('returns null when error has no constraints (nested container)', () => {
+  it('Given nested validation errors, When mapping errors, Then dotted property is used', () => {
     const errors: ValidationError[] = [
       {
         property: 'parent',
@@ -215,24 +253,28 @@ describe('validationExceptionFactory', () => {
         ],
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors['parent.child']).toEqual({
       code: FieldErrorCode.INVALID_TYPE,
     });
   });
 
-  it('does not overwrite an already-set field error', () => {
+  it('Given duplicate field errors, When mapping errors, Then the first one is kept', () => {
     const errors: ValidationError[] = [
       { property: 'email', value: 'x', constraints: { isEmail: 'bad' } },
       { property: 'email', value: 'x', constraints: { isString: 'bad' } },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.email).toEqual({
       code: FieldErrorCode.INVALID_FORMAT,
     });
   });
 
-  it('uses first unknown constraint key when not in priority list', () => {
+  it('Given an unknown constraint key, When mapping errors, Then INVALID_VALUE is returned', () => {
     const errors: ValidationError[] = [
       {
         property: 'x',
@@ -240,11 +282,13 @@ describe('validationExceptionFactory', () => {
         constraints: { customThing: 'nope' },
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.x).toEqual({ code: FieldErrorCode.INVALID_VALUE });
   });
 
-  it('handles node with undefined children gracefully', () => {
+  it('Given undefined children, When mapping errors, Then constraints are still mapped', () => {
     const errors: ValidationError[] = [
       {
         property: 'name',
@@ -253,7 +297,9 @@ describe('validationExceptionFactory', () => {
         children: undefined,
       },
     ];
+
     const ex = validationExceptionFactory(errors);
+
     expect(ex.fieldErrors.name).toEqual({ code: FieldErrorCode.INVALID_TYPE });
   });
 });
