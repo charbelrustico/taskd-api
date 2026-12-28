@@ -14,7 +14,7 @@ describe('FilesService', () => {
   let repo: Record<string, jest.Mock>;
   let storage: Record<string, jest.Mock>;
 
-  const user = { id: 'user-1' } as unknown as PublicUser;
+  const user = { id: 'user-1' } as unknown as Parameters<FilesService['upload']>[0];
 
   beforeEach(() => {
     repo = {
