@@ -44,10 +44,13 @@ function createAuth() {
 }
 
 const originalNodeEnv = process.env.NODE_ENV;
+const originalCookieSecure = process.env.COOKIE_SECURE;
 
 afterEach(() => {
   if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
   else process.env.NODE_ENV = originalNodeEnv;
+  if (originalCookieSecure === undefined) delete process.env.COOKIE_SECURE;
+  else process.env.COOKIE_SECURE = originalCookieSecure;
 });
 
 describe('US-03 AuthController register', () => {
@@ -80,8 +83,9 @@ describe('US-03 AuthController register', () => {
     );
   });
 
-  it('Given production environment, When registering, Then the cookie is secure', async () => {
+  it('Given COOKIE_SECURE true in production, When registering, Then the cookie is secure', async () => {
     process.env.NODE_ENV = 'production';
+    process.env.COOKIE_SECURE = 'true';
     const response = createResponse();
     const auth = createAuth();
     const controller = new AuthController(auth as unknown as AuthService);
@@ -95,8 +99,9 @@ describe('US-03 AuthController register', () => {
     );
   });
 
-  it('Given development environment, When registering, Then the cookie is not secure', async () => {
-    process.env.NODE_ENV = 'development';
+  it('Given HTTP production with COOKIE_SECURE false, When registering, Then the cookie is not secure', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.COOKIE_SECURE = 'false';
     const response = createResponse();
     const auth = createAuth();
     const controller = new AuthController(auth as unknown as AuthService);
